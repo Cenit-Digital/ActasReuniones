@@ -12,6 +12,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "23 3 * * *"
   workflow_dispatch:
 
 permissions:
@@ -19,22 +21,52 @@ permissions:
 
 concurrency:
   # Un grupo por PR (un push nuevo cancela el run anterior) y uno por commit fuera de los PR.
-  group: harness-${{ github.event.pull_request.number || github.sha }}
+  group: harness-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   NO_COLOR: "1"
 
 jobs:
+  alcance:
+    name: Alcance y secretos
+    runs-on: ${{ (vars.CI_RUNNER == 'cenit-runners' && !(github.actor == 'renovate[bot]' || github.event.pull_request.user.login == 'renovate[bot]')) && 'cenit-runners' || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    container:
+      image: &imagen_controles docker.io/library/node:22-bookworm@sha256:82693da96a4e38b8c0e2bf0c5df58fcb86d2d25e5a235c07748f09bfa38567c2
+    outputs:
+      modo: ${{ steps.plan.outputs.modo }}
+      pruebas: ${{ steps.plan.outputs.pruebas }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Seleccionar pruebas sobre la diferencia del PR
+        id: plan
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci/seleccion.mjs seleccionar
+      - name: Secretos y contratos de CI
+        env:
+          MODO: ${{ steps.plan.outputs.modo }}
+        run: |
+          bash scripts/ci/secretos.sh "$MODO"
+          node --test scripts/ci/contrato.test.mjs .harness/test/ci-report.test.mjs
+
   root-harness:
+    needs: alcance
     name: Arnés raíz (init)
     if: vars.CI_RUNNER != 'cenit-runners' || (github.actor == 'renovate[bot]' || github.event.pull_request.user.login == 'renovate[bot]')
     runs-on: ubuntu-latest
     steps:
       - &checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - &setup_node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: "22"
           package-manager-cache: false # sin caché automático: falla con "packageManager: pnpm" (ver pr-body.yml)
@@ -51,7 +83,19 @@ jobs:
           echo "UV_CACHE_DIR=$base/uv-cache" >> "$GITHUB_ENV"
           echo "UV_PYTHON_INSTALL_DIR=$base/uv-python" >> "$GITHUB_ENV"
           UV_PYTHON_INSTALL_DIR="$base/uv-python" UV_CACHE_DIR="$base/uv-cache" "$base/bin/uv" python install --no-bin 3.12
+      - &rapido
+        name: Lint y pruebas afectadas
+        if: needs.alcance.outputs.modo == 'affected'
+        env:
+          PRUEBAS: ${{ needs.alcance.outputs.pruebas }}
+        run: |
+          uv sync --locked
+          uv run --locked ruff check
+          uv run --locked ruff format --check
+          uv run --locked mypy
+          node scripts/ci/seleccion.mjs probar
       - &init
+        if: needs.alcance.outputs.modo == 'full'
         run: node .harness/harness.mjs init
       # upgrade.test.mjs no corre en este derivado: desde la v0.5.0 harness.manifest.json es el de la plantilla, idéntico, y no
       # clasifica los ficheros del stack (pyproject.toml, uv.lock, migraciones/…), igual que en Scrapear, el Portal de Citas y
@@ -71,6 +115,7 @@ jobs:
         run: node --test .harness/test/engine.test.mjs
 
   root-harness-propio:
+    needs: alcance
     name: Arnés raíz (init) (runners propios)
     if: vars.CI_RUNNER == 'cenit-runners' && !(github.actor == 'renovate[bot]' || github.event.pull_request.user.login == 'renovate[bot]')
     runs-on: cenit-runners
@@ -81,6 +126,7 @@ jobs:
       - *checkout
       - *setup_node
       - *uv
+      - *rapido
       - *init
       - *tests_plantilla
 
@@ -99,6 +145,8 @@ jobs:
   # ── Proyecto: actas (Python) ─────────────────────────────────────────────────────────────────────────────────────────
   # Repo público: estos minutos de Actions no cuentan para el cupo de la organización. Imágenes y acciones por digest/hash.
   python:
+    if: needs.alcance.outputs.modo == 'full'
+    needs: alcance
     name: Python (lint, tests y PostgreSQL)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -130,6 +178,8 @@ jobs:
         run: uv run --locked pytest -rs
 
   grabador:
+    if: needs.alcance.outputs.modo == 'full'
+    needs: alcance
     name: Grabador con el Chromium de producción
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -174,8 +224,9 @@ jobs:
   # harness.config.json en escritorio y móvil, en tema claro y oscuro, con el Chromium de la imagen oficial de Playwright
   # (/ms-playwright, con Node para npx). Con su gemelo `-propio` para los runners de Cenit (ARC).
   diseno-renderizado:
+    needs: alcance
     name: Diseño renderizado (Impeccable)
-    if: vars.CI_RUNNER != 'cenit-runners' || (github.actor == 'renovate[bot]' || github.event.pull_request.user.login == 'renovate[bot]')
+    if: needs.alcance.outputs.modo == 'full' && (vars.CI_RUNNER != 'cenit-runners' || (github.actor == 'renovate[bot]' || github.event.pull_request.user.login == 'renovate[bot]'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container:
@@ -212,8 +263,9 @@ jobs:
   # Sin `options: --ipc=host`, como los demás gemelos de ARC (sin probar ahí). Si Chromium se cae por /dev/shm, se verá en
   # el primer run en los runners propios.
   diseno-renderizado-propio:
+    needs: alcance
     name: Diseño renderizado (Impeccable) (runners propios)
-    if: vars.CI_RUNNER == 'cenit-runners' && !(github.actor == 'renovate[bot]' || github.event.pull_request.user.login == 'renovate[bot]')
+    if: needs.alcance.outputs.modo == 'full' && (vars.CI_RUNNER == 'cenit-runners' && !(github.actor == 'renovate[bot]' || github.event.pull_request.user.login == 'renovate[bot]'))
     runs-on: cenit-runners
     timeout-minutes: 30
     container:
@@ -222,3 +274,106 @@ jobs:
       - *checkout_fijado
       - *uv
       - *diseno_renderizado
+
+
+  mutacion:
+    name: Cosmic Ray (parte ${{ matrix.parte }})
+    needs: alcance
+    if: needs.alcance.outputs.modo == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    container:
+      image: ghcr.io/astral-sh/uv:0.13.5-python3.12-trixie-slim@sha256:9b8477a5f2e2f96fa99eaecb7680c1c4c9f527926430f3b630bfb2c3641f8f20
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        parte: [0, 1, 2, 3, 4, 5, 6, 7]
+    outputs:
+      parte_0: ${{ steps.mutantes.outputs.parte_0 }}
+      parte_1: ${{ steps.mutantes.outputs.parte_1 }}
+      parte_2: ${{ steps.mutantes.outputs.parte_2 }}
+      parte_3: ${{ steps.mutantes.outputs.parte_3 }}
+      parte_4: ${{ steps.mutantes.outputs.parte_4 }}
+      parte_5: ${{ steps.mutantes.outputs.parte_5 }}
+      parte_6: ${{ steps.mutantes.outputs.parte_6 }}
+      parte_7: ${{ steps.mutantes.outputs.parte_7 }}
+    steps:
+      - *checkout
+      - name: Mutar los módulos declarados en esta parte
+        id: mutantes
+        env:
+          PARTE: ${{ matrix.parte }}
+        run: |
+          uv sync --locked
+          cfg="$RUNNER_TEMP/parte.toml"
+          db="$RUNNER_TEMP/mutantes.sqlite"
+          uv run --locked python scripts/ci/mutacion.py configurar "$PARTE" "$cfg"
+          cantidad=$(python -c 'import sys,tomllib; print(len(tomllib.load(open(sys.argv[1], "rb"))["cosmic-ray"]["module-path"]))' "$cfg")
+          if [ "$cantidad" -eq 0 ]; then
+            echo "parte_$PARTE=$PARTE,0,0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          uv run --locked cosmic-ray baseline "$cfg"
+          uv run --locked cosmic-ray init "$cfg" "$db" --force
+          uv run --locked cosmic-ray exec "$cfg" "$db"
+          uv run --locked python scripts/ci/mutacion.py resultado "$PARTE" "$db"
+
+  puntuacion:
+    name: Umbral global y auditoría de dependencias
+    needs: [alcance, mutacion]
+    if: needs.alcance.outputs.modo == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: ghcr.io/astral-sh/uv:0.13.5-python3.12-trixie-slim@sha256:9b8477a5f2e2f96fa99eaecb7680c1c4c9f527926430f3b630bfb2c3641f8f20
+    steps:
+      - *checkout
+      - name: Puntuación de la batería completa
+        env:
+          PARTES_MUTACION: ${{ toJSON(needs.mutacion.outputs) }}
+        run: |
+          python scripts/ci/mutacion.py comprobar
+          python -m unittest discover -s scripts/ci -p '*_test.py'
+      - name: Auditar el lockfile de Actas
+        run: uv audit --locked --preview-features audit-command
+
+  puerta:
+    name: CI de Actas
+    if: always()
+    needs: [alcance, root-harness, root-harness-propio, engine-tests, engine-tests-propio, python, grabador, diseno-renderizado, diseno-renderizado-propio, mutacion, puntuacion]
+    runs-on: ${{ (vars.CI_RUNNER == 'cenit-runners' && !(github.actor == 'renovate[bot]' || github.event.pull_request.user.login == 'renovate[bot]')) && 'cenit-runners' || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    container:
+      image: *imagen_controles
+    steps:
+      - *checkout
+      - name: Exigir todos los controles del alcance
+        env:
+          PROPIO: ${{ vars.CI_RUNNER == 'cenit-runners' && !(github.actor == 'renovate[bot]' || github.event.pull_request.user.login == 'renovate[bot]') }}
+          JOBS: ${{ toJSON(needs) }}
+          MODO: ${{ needs.alcance.outputs.modo }}
+        run: node scripts/ci/puerta.mjs
+
+  incidencia:
+    if: always() && !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
+    needs: puerta
+    runs-on: ${{ (vars.CI_RUNNER == 'cenit-runners' && !(github.actor == 'renovate[bot]' || github.event.pull_request.user.login == 'renovate[bot]')) && 'cenit-runners' || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    container:
+      image: *imagen_controles
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    concurrency:
+      group: incidencia-actas-main
+      cancel-in-progress: false
+    steps:
+      - *checkout
+      - name: Actualizar la incidencia de la rama de integración
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ESTADO: ${{ needs.puerta.result == 'success' && 'success' || 'failure' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node .harness/ci-report.mjs --event "$GITHUB_EVENT_NAME" --branch main --workflow "$GITHUB_WORKFLOW" --status "$ESTADO" --run-url "$RUN_URL"

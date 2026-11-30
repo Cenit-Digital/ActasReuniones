@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "smoke": [
+    "tests/unit/test_mcp_catalogo.py",
+    "tests/unit/test_mcp_token.py",
+    "tests/unit/test_estados.py"
+  ],
+  "sensitive": [
+    "src/",
+    "migraciones/",
+    "scripts/",
+    "features/",
+    "cosmic-ray.toml",
+    "requirements-ci.txt",
+    "pyproject.toml",
+    "uv.lock",
+    "Dockerfile"
+  ],
+  "families": [
+    {
+      "name": "documentacion",
+      "paths": [
+        "README.md",
+        "docs/architecture.md",
+        "docs/configuration.md",
+        "docs/conventions.md"
+      ],
+      "tests": [
+        "tests/unit/test_mcp_catalogo.py",
+        "tests/unit/test_mcp_token.py",
+        "tests/unit/test_estados.py"
+      ]
+    },
+    {
+      "name": "aviso",
+      "paths": [
+        "tests/unit/test_aviso.py"
+      ],
+      "tests": [
+        "tests/unit/test_aviso.py"
+      ]
+    },
+    {
+      "name": "busqueda",
+      "paths": [
+        "tests/unit/test_busqueda.py"
+      ],
+      "tests": [
+        "tests/unit/test_busqueda.py"
+      ]
+    },
+    {
+      "name": "conformidad",
+      "paths": [
+        "tests/unit/test_conformidad.py"
+      ],
+      "tests": [
+        "tests/unit/test_conformidad.py"
+      ]
+    },
+    {
+      "name": "eventos",
+      "paths": [
+        "tests/unit/test_eventos.py"
+      ],
+      "tests": [
+        "tests/unit/test_eventos.py"
+      ]
+    },
+    {
+      "name": "metricas",
+      "paths": [
+        "tests/unit/test_metricas.py"
+      ],
+      "tests": [
+        "tests/unit/test_metricas.py"
+      ]
+    },
+    {
+      "name": "registro",
+      "paths": [
+        "tests/unit/test_registro.py"
+      ],
+      "tests": [
+        "tests/unit/test_registro.py"
+      ]
+    }
+  ]
+}
