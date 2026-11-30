@@ -15,3 +15,8 @@ Característica: CI del servicio Actas
     Dada la finalización de un push o una nocturna en main
     Cuando cambia el resultado de su batería
     Entonces se actualiza la incidencia de ese workflow sin duplicarla
+
+  Escenario: Se retira un secreto antes del último commit
+    Dado un PR ordinario que introdujo y retiró un secreto
+    Cuando se revisan el árbol final y el intervalo de commits del PR
+    Entonces la puerta de secretos falla aunque el árbol esté limpio

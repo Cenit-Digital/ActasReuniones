@@ -9,8 +9,7 @@ curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-er
   --retry 2 "https://github.com/gitleaks/gitleaks/releases/download/v$version/$archive" -o "$scratch/$archive"
 (cd "$scratch" && echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $archive" | sha256sum --check --status)
 tar -xzf "$scratch/$archive" -C "$scratch" gitleaks
-case "${1:?expected affected or full}" in
-  affected) "$scratch/gitleaks" dir --redact --no-banner . ;;
-  full) "$scratch/gitleaks" git --redact --no-banner . ;;
-  *) exit 2 ;;
-esac
+if [[ ${1:?expected affected or full} == full ]]; then
+  node scripts/ci/test-secret-range.mjs "$scratch/gitleaks"
+fi
+bash scripts/ci/scan-secrets.sh "$scratch/gitleaks" "$1"
