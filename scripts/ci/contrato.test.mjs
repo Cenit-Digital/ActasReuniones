@@ -1,0 +1,65 @@
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { selectScope } from '../../.harness/ci-scope.mjs';
+
+const mapa = JSON.parse(readFileSync(new URL('mapa.json', import.meta.url)));
+const scope = (files, event='pull_request') => selectScope(mapa,files,{event});
+test('las pruebas documentales y de unidad conservan el humo y la familia exacta',()=>{
+  const docs = scope(['README.md']);
+  assert.equal(docs.mode,'affected');
+  assert.deepEqual(docs.tests,mapa.smoke);
+  const unit = scope(['tests/unit/test_registro.py']);
+  assert.equal(unit.mode,'affected');
+  assert.ok(unit.tests.includes('tests/unit/test_registro.py'));
+});
+test('los cambios desconocidos, sensibles y las integraciones conservan todas las puertas',()=>{
+  for(const ruta of ['docs/nuevo.py','tests/unit/nuevo.py','src/actas/mcp_token.py','migraciones/001.sql','cosmic-ray.toml','.github/workflows/harness-ci.yml']) {
+    assert.equal(scope([ruta,'README.md']).mode,'full');
+  }
+  for(const evento of ['push','schedule','workflow_dispatch']) assert.equal(scope(['README.md'],evento).mode,'full');
+  assert.equal(scope([]).mode,'full');
+});
+
+import { pasa } from './puerta.mjs';
+test('cada job seleccionado debe haber pasado, también si cambia el runner', () => {
+  const jobs=['alcance','root-harness','root-harness-propio','engine-tests','engine-tests-propio','python','grabador','mutacion','puntuacion','diseno-renderizado','diseno-renderizado-propio'];
+  for (const pleno of [true,false]) for(const propio of [true,false]) {
+    const sufijo=propio?'-propio':'';
+    const activos=['alcance','root-harness'+sufijo,'engine-tests'+sufijo];
+    if(pleno) activos.push('python','grabador','mutacion','puntuacion','diseno-renderizado'+sufijo);
+    const estados=Object.fromEntries(jobs.map(job=>[job,{result:activos.includes(job)?'success':'skipped'}]));
+    const modo=pleno?'full':'affected';
+    assert.ok(pasa(modo,propio,'pull_request',estados));
+    assert.equal(pasa(modo,propio,'schedule',estados),pleno);
+    for(const job of activos) for(const result of ['failure','cancelled','skipped'])
+      assert.equal(pasa(modo,propio,'pull_request',{...estados,[job]:{result}}),false);
+  }
+});
+
+test('el CLI usa el diff Git y cae en completa si elimina la prueba seleccionada', async t => {
+  const { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { execFileSync } = await import('node:child_process');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const cwd = mkdtempSync(join(tmpdir(),'ci-actas-'));
+  t.after(() => rmSync(cwd,{force:true,recursive:true}));
+  const run = (cmd,args,env={}) => execFileSync(cmd,args,{cwd,env:{...process.env,...env},encoding:'utf8'}).trim();
+  mkdirSync(join(cwd,'.harness'),{recursive:true});
+  cpSync('.harness/ci-scope.mjs',join(cwd,'.harness/ci-scope.mjs'));
+  cpSync('scripts/ci',join(cwd,'scripts/ci'),{recursive:true});
+  mkdirSync(join(cwd,'tests/unit'),{recursive:true});
+  for (const file of [...mapa.smoke,'tests/unit/test_registro.py','README.md']) writeFileSync(join(cwd,file),'baseline\n');
+  const git=(...args)=>run('git',args);
+  git('init','-q'); git('config','user.name','CI'); git('config','user.email','ci@example.invalid');
+  git('add','.');git('commit','-qm','base');
+  function select(change) {
+    const base=git('rev-parse','HEAD'); change();git('add','-A');git('commit','-qm','cambio');
+    const output=join(cwd,'.git','salida');
+    writeFileSync(output,'');
+    run(process.execPath,['scripts/ci/seleccion.mjs','seleccionar'],{GITHUB_EVENT_NAME:'pull_request',BASE:base,HEAD:git('rev-parse','HEAD'),GITHUB_OUTPUT:output});
+    return readFileSync(output,'utf8');
+  }
+  assert.match(select(()=>writeFileSync(join(cwd,'README.md'),'actualizado\n')),/^modo=affected$/m);
+  assert.match(select(()=>rmSync(join(cwd,'tests/unit/test_registro.py'))),/^modo=full$/m);
+});

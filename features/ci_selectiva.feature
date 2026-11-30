@@ -1,0 +1,17 @@
+# language: es
+Característica: CI del servicio Actas
+  Escenario: Cambio de documentación o prueba de unidad cubierta
+    Dado un PR en una guía o prueba unitaria del mapa
+    Cuando se seleccionan los controles
+    Entonces se ejecutan lint, secretos, el humo de privacidad y las pruebas afectadas
+
+  Escenario: Integración, cambio sensible o ruta desconocida
+    Dado un cambio sin cobertura, de CI o del producto, una integración o una ejecución nocturna
+    Cuando se verifican las fuentes
+    Entonces pasan el arnés completo, PostgreSQL, Chromium, diseño, auditoría y Cosmic Ray
+    Y la puntuación de mutación se calcula sobre la suma de todos los módulos declarados
+
+  Escenario: Falla y se recupera main
+    Dada la finalización de un push o una nocturna en main
+    Cuando cambia el resultado de su batería
+    Entonces se actualiza la incidencia de ese workflow sin duplicarla
