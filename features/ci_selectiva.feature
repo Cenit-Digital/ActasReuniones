@@ -16,6 +16,11 @@ Característica: CI del servicio Actas
     Cuando cambia el resultado de su batería
     Entonces se actualiza la incidencia de ese workflow sin duplicarla
 
+  Escenario: Conservar cada ejecución de harness en main
+    Cuando se lanzan tres integraciones o dos nocturnas del mismo commit
+    Entonces cada una dispone de su grupo de ejecución
+    Y los commits de un mismo PR comparten su grupo
+
   Escenario: Se retira un secreto antes del último commit
     Dado un PR ordinario que introdujo y retiró un secreto
     Cuando se revisan el árbol final y el intervalo de commits del PR
