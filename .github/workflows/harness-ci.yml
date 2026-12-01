@@ -51,6 +51,8 @@ jobs:
       - name: Secretos y contratos de CI
         env:
           MODO: ${{ steps.plan.outputs.modo }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           bash scripts/ci/secretos.sh "$MODO"
           node --test scripts/ci/contrato.test.mjs .harness/test/ci-report.test.mjs

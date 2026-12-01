@@ -20,3 +20,8 @@ Característica: CI del servicio Actas
     Cuando se lanzan tres integraciones o dos nocturnas del mismo commit
     Entonces cada una dispone de su grupo de ejecución
     Y los commits de un mismo PR comparten su grupo
+
+  Escenario: Se retira un secreto antes del último commit
+    Dado un PR ordinario que introdujo y retiró un secreto
+    Cuando se revisan el árbol final y el intervalo de commits del PR
+    Entonces la puerta de secretos falla aunque el árbol esté limpio
