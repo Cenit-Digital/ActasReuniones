@@ -25,3 +25,8 @@ Característica: CI del servicio Actas
     Dado un PR ordinario que introdujo y retiró un secreto
     Cuando se revisan el árbol final y el intervalo de commits del PR
     Entonces la puerta de secretos falla aunque el árbol esté limpio
+
+  Escenario: El historial de secretos debe poder leerse por completo
+    Dado el checkout montado en el contenedor de CI
+    Cuando Git rechaza el repositorio o no puede leer un objeto del historial seleccionado
+    Entonces la puerta de secretos falla aunque el árbol esté limpio

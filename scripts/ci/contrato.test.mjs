@@ -105,3 +105,28 @@ test('las puertas externas de main notifican con permisos acotados en un runner 
   assert.match(aviso, /--attempt "\$INTENTO"/);
   assert.match(aviso, /INTENTO: \$\{\{ github\.event\.workflow_run\.run_attempt \}\}/);
 });
+
+test('el job autoriza solo su checkout antes de seleccionar y escanear el historial', async t => {
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, realpathSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const workflow = readFileSync('.github/workflows/harness-ci.yml', 'utf8');
+  const job = workflow.split('  alcance:\n')[1].split('\n  root-harness:')[0];
+  const steps = job.split(/^      - /m);
+  const trust = steps.findIndex(step => step.includes('safe.directory'));
+  const checkout = steps.findIndex(step => step.startsWith('uses: actions/checkout@'));
+  const plan = steps.findIndex(step => step.includes('scripts/ci/seleccion.mjs seleccionar'));
+  const scan = steps.findIndex(step => step.includes('scripts/ci/secretos.sh'));
+  assert.ok(checkout >= 0 && checkout < trust && trust < plan && plan < scan);
+
+  const cwd = mkdtempSync(join(tmpdir(), 'actas-checkout-'));
+  t.after(() => rmSync(cwd, {force: true, recursive: true}));
+  const output = join(cwd, 'github-env');
+  execFileSync('sh', ['-ec', steps[trust].split('run: |\n')[1]], {
+    cwd, env: {...process.env, GITHUB_ENV: output, GIT_CONFIG_COUNT: '1'},
+  });
+  assert.deepEqual(readFileSync(output, 'utf8').trimEnd().split('\n'), [
+    'GIT_CONFIG_COUNT=2', 'GIT_CONFIG_KEY_1=safe.directory', 'GIT_CONFIG_VALUE_1=' + realpathSync(cwd),
+  ]);
+});
