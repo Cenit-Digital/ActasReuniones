@@ -15,3 +15,8 @@ Característica: CI del servicio Actas
     Dada la finalización de un push o una nocturna en main
     Cuando cambia el resultado de su batería
     Entonces se actualiza la incidencia de ese workflow sin duplicarla
+
+  Escenario: Conservar cada ejecución de harness en main
+    Cuando se lanzan tres integraciones o dos nocturnas del mismo commit
+    Entonces cada una dispone de su grupo de ejecución
+    Y los commits de un mismo PR comparten su grupo

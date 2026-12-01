@@ -20,8 +20,8 @@ permissions:
   contents: read
 
 concurrency:
-  # Un grupo por PR (un push nuevo cancela el run anterior) y uno por commit fuera de los PR.
-  group: harness-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  # Cada integración conserva su ejecución. Solo un nuevo commit en el mismo PR sustituye al anterior.
+  group: harness-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:

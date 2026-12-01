@@ -63,3 +63,26 @@ test('el CLI usa el diff Git y cae en completa si elimina la prueba seleccionada
   assert.match(select(()=>writeFileSync(join(cwd,'README.md'),'actualizado\n')),/^modo=affected$/m);
   assert.match(select(()=>rmSync(join(cwd,'tests/unit/test_registro.py'))),/^modo=full$/m);
 });
+
+test('cada integración tiene un grupo propio y los commits de un mismo PR comparten grupo', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/harness-ci.yml', import.meta.url), 'utf8');
+  const concurrency = workflow.match(/^concurrency:\n((?:  [^\n]+\n)+)/m)?.[1];
+  assert.ok(concurrency);
+  assert.match(concurrency, /^  cancel-in-progress: \$\{\{ github.event_name == 'pull_request' \}\}$/m);
+  const group = concurrency.match(/^  group: (.+)$/m)[1];
+  function groupFor(event, run, pr) {
+    const key = group
+      .replace('${{ github.workflow }}', 'CI')
+      .replace('${{ github.event.pull_request.number || github.sha }}', String(pr ?? 'mismo-commit'))
+      .replace('${{ github.event_name }}', event)
+      .replace('${{ github.event.pull_request.number || github.run_id }}', String(pr ?? run));
+    assert.ok(!key.includes('${{'), 'Expresión de concurrencia desconocida: ' + group);
+    return key;
+  }
+  for (const event of ['push', 'schedule']) {
+    assert.equal(new Set([101, 102, 103].map(run => groupFor(event, run))).size, 3);
+    assert.notEqual(groupFor(event, 101), groupFor('pull_request', 102, 101));
+  }
+  assert.equal(groupFor('pull_request', 101, 7), groupFor('pull_request', 102, 7));
+  assert.notEqual(groupFor('pull_request', 101, 7), groupFor('pull_request', 102, 8));
+});
