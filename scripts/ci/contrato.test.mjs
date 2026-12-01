@@ -86,3 +86,22 @@ test('cada integración tiene un grupo propio y los commits de un mismo PR compa
   assert.equal(groupFor('pull_request', 101, 7), groupFor('pull_request', 102, 7));
   assert.notEqual(groupFor('pull_request', 101, 7), groupFor('pull_request', 102, 8));
 });
+
+test('las puertas externas de main notifican con permisos acotados en un runner público', () => {
+  const leer = (nombre) => readFileSync(new URL('../../.github/workflows/' + nombre + '.yml', import.meta.url), 'utf8');
+  const aviso = leer('incidencias-ci');
+  const nombres = ['impeccable', 'imagen'].map(nombre => leer(nombre).match(/^name: (.+)$/m)[1]);
+  assert.ok(aviso.includes('workflows: [' + nombres.map(nombre => "'" + nombre + "'").join(', ') + ']'));
+  assert.match(aviso, /types: \[completed\]/);
+  assert.match(aviso, /branches: \[main\]/);
+  assert.match(aviso, /head_repository\.full_name == github\.repository/);
+  assert.match(aviso, /workflow_run\.event == 'push' \|\| github\.event\.workflow_run\.event == 'schedule'/);
+  assert.match(aviso, /runs-on: ubuntu-24\.04/);
+  assert.doesNotMatch(aviso, /cenit-runners|pull_request_target|download-artifact|head_sha/);
+  assert.deepEqual(aviso.match(/^\s*[\w-]+: write$/gm)?.map(linea => linea.trim()), ['issues: write']);
+  assert.match(aviso, /permissions: \{\}/);
+  assert.match(aviso, /persist-credentials: false/);
+  assert.match(aviso, /workflow_run\.html_url/);
+  assert.match(aviso, /--attempt "\$INTENTO"/);
+  assert.match(aviso, /INTENTO: \$\{\{ github\.event\.workflow_run\.run_attempt \}\}/);
+});
