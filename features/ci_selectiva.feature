@@ -13,7 +13,7 @@ Característica: CI del servicio Actas
 
   Escenario: Falla y se recupera main
     Dada la finalización de un push o una nocturna en main
-    Cuando cambia el resultado de su batería
+    Cuando cambia el resultado del arnés, del diseño estático o de la imagen
     Entonces se actualiza la incidencia de ese workflow sin duplicarla
 
   Escenario: Conservar cada ejecución de harness en main
