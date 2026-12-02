@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export async function report(options, request) {
-  const { event, branch, workflow, status, repo, token, runUrl } = options;
+  const { event, branch, workflow, status, repo, token, runUrl, textoFallo, textoOk } = options;
   if (!['push', 'schedule'].includes(event) || branch !== 'main' || !['failure', 'success'].includes(status)) return { action: 'skipped' };
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo || '') || !token
       || typeof workflow !== 'string' || !workflow.trim() || workflow.length > 150 || /[\r\n]/.test(workflow)) throw new Error('Configuración del reportero no válida');
@@ -14,6 +14,10 @@ export async function report(options, request) {
   const prefix = `/repos/${repo}`;
   const expected = `https://github.com/${repo}/actions/runs/`;
   if (typeof runUrl !== 'string' || !runUrl.startsWith(expected) || !/^[0-9]+$/.test(runUrl.slice(expected.length))) throw new Error('URL del run no válida');
+  // Texto propio del workflow (p. ej. la deriva del arnés, que no es un fallo de tests): una línea, sin controles ni comentarios HTML.
+  for (const t of [textoFallo, textoOk]) {
+    if (t !== undefined && (typeof t !== 'string' || !t.trim() || t.length > 300 || /[\u0000-\u001f\u007f]|<!--|-->/.test(t))) throw new Error('Texto de la incidencia no válido');
+  }
   const api = request || (async (method, route, body) => {
     const response = await fetch(`https://api.github.com${route}`, {
       method, headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' },
@@ -49,7 +53,7 @@ export async function report(options, request) {
   if (previous && newerThan(Number(previous[1]), Number(previous[2]))) return { action: 'stale', issue: issue.number };
   if (issue?.state === 'closed' && status === 'success') return { action: 'unchanged', issue: issue.number };
   const title = `[CI] main · ${workflow}`;
-  const body = `${marker}\n<!-- harness-ci-run:${run.run_number}:${run.run_attempt} -->\n\n${status === 'failure' ? 'La batería completa de main ha fallado. Corresponde revisar el registro y aplicar el arreglo o la reversión.' : 'La batería completa de main vuelve a pasar.'}\n\n[Ver ejecución](${runUrl}) · intento ${run.run_attempt}.\n`;
+  const body = `${marker}\n<!-- harness-ci-run:${run.run_number}:${run.run_attempt} -->\n\n${status === 'failure' ? textoFallo ?? 'La batería completa de main ha fallado. Corresponde revisar el registro y aplicar el arreglo o la reversión.' : textoOk ?? 'La batería completa de main vuelve a pasar.'}\n\n[Ver ejecución](${runUrl}) · intento ${run.run_attempt}.\n`;
   const state = status === 'failure' ? 'open' : 'closed';
   if (issue?.body === body && issue.state === state && issue.title === title) return { action: 'unchanged', issue: issue.number };
   if (issue) {
@@ -69,7 +73,7 @@ export async function report(options, request) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const options = { repo: process.env.GITHUB_REPOSITORY, token: process.env.GITHUB_TOKEN };
-    const names = { '--event': 'event', '--branch': 'branch', '--workflow': 'workflow', '--status': 'status', '--run-url': 'runUrl', '--attempt': 'attempt' };
+    const names = { '--event': 'event', '--branch': 'branch', '--workflow': 'workflow', '--status': 'status', '--run-url': 'runUrl', '--attempt': 'attempt', '--texto-fallo': 'textoFallo', '--texto-ok': 'textoOk' };
     for (let i = 2; i < process.argv.length; i += 2) {
       const name = names[process.argv[i]];
       if (!name || !process.argv[i + 1] || options[name] !== undefined) throw new Error('Opciones del reportero no válidas');

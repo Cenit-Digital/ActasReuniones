@@ -31,15 +31,15 @@ concurrency:
 jobs:
   body:
     name: Cuerpo del PR
-    if: ${{ !github.event.pull_request.draft && github.event.pull_request.user.type != 'Bot' && vars.CI_RUNNER != 'cenit-runners' }}
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.user.type != 'Bot' && (vars.CI_RUNNER != 'cenit-runners' || github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ubuntu-latest
     steps:
       - &checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - &setup_node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
           # Sin caché automático: con "packageManager: pnpm" en el package.json del derivado, setup-node
@@ -53,7 +53,7 @@ jobs:
 
   body-propio:
     name: Cuerpo del PR (runners propios)
-    if: ${{ !github.event.pull_request.draft && github.event.pull_request.user.type != 'Bot' && vars.CI_RUNNER == 'cenit-runners' }}
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.user.type != 'Bot' && vars.CI_RUNNER == 'cenit-runners' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: cenit-runners
     timeout-minutes: 10
     container:

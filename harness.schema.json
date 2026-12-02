@@ -4,10 +4,15 @@
   "title": "harness.config.json",
   "description": "Configuración del arnés SSD Uncle Bob. Declara los comandos de tu stack para que el motor agnóstico (.harness/harness.mjs) los ejecute.",
   "type": "object",
-  "required": ["project", "commands"],
+  "required": [
+    "project",
+    "commands"
+  ],
   "additionalProperties": true,
   "properties": {
-    "$schema": { "type": "string" },
+    "$schema": {
+      "type": "string"
+    },
     "project": {
       "type": "string",
       "description": "Nombre del proyecto."
@@ -15,9 +20,17 @@
     "language": {
       "type": "string",
       "description": "Etiqueta informativa del stack (p. ej. python, node, go, generic).",
-      "examples": ["python", "node", "go", "rust", "generic"]
+      "examples": [
+        "python",
+        "node",
+        "go",
+        "rust",
+        "generic"
+      ]
     },
-    "description": { "type": "string" },
+    "description": {
+      "type": "string"
+    },
     "standalone": {
       "type": "boolean",
       "default": true,
@@ -26,21 +39,46 @@
     "commands": {
       "type": "object",
       "description": "Comandos de shell de tu stack. Admiten los tokens {{py}} (intérprete de Python), {{target}} (módulo a mutar, en mutate), {{threshold}} (mutation.threshold, 0–1) y {{threshold_pct}} (mutation.threshold × 100, entero).",
-      "additionalProperties": { "type": "string" },
+      "additionalProperties": {
+        "type": "string"
+      },
       "properties": {
-        "install": { "type": "string", "description": "Instala dependencias (opcional)." },
-        "lint": { "type": "string", "description": "Linter/formato. Vacío para omitir." },
-        "test": { "type": "string", "description": "Ejecuta la suite de tests. Debe salir con código 0 si todo pasa." },
-        "mutate": { "type": "string", "description": "Prueba de mutación (herramienta estándar de tu stack, ver .harness/adapters/). Debe salir != 0 si no supera el umbral: el umbral lo aplica la herramienta, y puedes pasárselo con {{threshold}} o {{threshold_pct}}." },
-        "build": { "type": "string", "description": "Build de producción (opcional)." }
+        "install": {
+          "type": "string",
+          "description": "Instala dependencias (opcional)."
+        },
+        "lint": {
+          "type": "string",
+          "description": "Linter/formato. Vacío para omitir."
+        },
+        "test": {
+          "type": "string",
+          "description": "Ejecuta la suite de tests. Debe salir con código 0 si todo pasa."
+        },
+        "mutate": {
+          "type": "string",
+          "description": "Prueba de mutación (herramienta estándar de tu stack, ver .harness/adapters/). Debe salir != 0 si no supera el umbral: el umbral lo aplica la herramienta, y puedes pasárselo con {{threshold}} o {{threshold_pct}}."
+        },
+        "build": {
+          "type": "string",
+          "description": "Build de producción (opcional)."
+        }
       }
     },
     "paths": {
       "type": "object",
-      "additionalProperties": { "type": "string" },
+      "additionalProperties": {
+        "type": "string"
+      },
       "properties": {
-        "src": { "type": "string", "default": "src" },
-        "tests": { "type": "string", "default": "tests" }
+        "src": {
+          "type": "string",
+          "default": "src"
+        },
+        "tests": {
+          "type": "string",
+          "default": "tests"
+        }
       }
     },
     "ui": {
@@ -49,22 +87,35 @@
       "properties": {
         "paths": {
           "type": "array",
-          "items": { "type": "string", "minLength": 1 },
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
           "default": [],
           "description": "Rutas relativas (ficheros o carpetas) con el código de la web: HTML, CSS, JSX, TSX, Vue, Svelte o Astro. Vacía: el proyecto no tiene web y la puerta no ejecuta el detector. Cada ruta debe existir y tener algo que analizar."
         },
         "routes": {
           "type": "array",
-          "items": { "type": "string", "pattern": "^/" },
+          "items": {
+            "type": "string",
+            "pattern": "^/"
+          },
           "default": [],
           "description": "Rutas de la web (empiezan por «/») que `impeccable-gate.mjs --rendered <url base>` analiza renderizadas, en escritorio y en móvil. Obligatoria si hay ui.paths: el análisis del código solo aplica las reglas por patrón."
         },
         "themes": {
           "type": "array",
-          "items": { "enum": ["light", "dark"] },
+          "items": {
+            "enum": [
+              "light",
+              "dark"
+            ]
+          },
           "uniqueItems": true,
           "minItems": 1,
-          "default": ["light"],
+          "default": [
+            "light"
+          ],
           "description": "Temas que `--rendered` analiza: el navegador sirve `prefers-color-scheme` claro u oscuro. Si la web tiene tema oscuro, pon [\"light\", \"dark\"]."
         }
       }
@@ -81,7 +132,10 @@
         },
         "targets": {
           "type": "array",
-          "items": { "type": "string", "minLength": 1 },
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
           "description": "Módulos sobre los que corre `bin/harness mutate` sin argumento; cada uno llega a commands.mutate como {{target}}. Lista vacía: una sola ejecución sobre todo el proyecto."
         }
       }
@@ -96,23 +150,68 @@
       "additionalProperties": false,
       "description": "Servidor MCP del repo (solo cuenta con api:true).",
       "properties": {
-        "dir": { "type": "string", "default": "mcp", "description": "Carpeta del servidor MCP y de su catalogo.json." },
+        "dir": {
+          "type": "string",
+          "default": "mcp",
+          "description": "Carpeta del servidor MCP y de su catalogo.json."
+        },
         "exception": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["until", "reason", "issue"],
+          "required": [
+            "until",
+            "reason",
+            "issue"
+          ],
           "description": "Excepción temporal a MCP-first: hasta esa fecha `init` no exige el MCP; después, falla.",
           "properties": {
-            "until": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "Último día (AAAA-MM-DD, UTC) en que vale la excepción." },
-            "reason": { "type": "string", "minLength": 1, "description": "Por qué todavía no hay MCP." },
-            "issue": { "type": "string", "minLength": 1, "description": "Issue que lo resuelve (Org/Repo#N)." }
+            "until": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "description": "Último día (AAAA-MM-DD, UTC) en que vale la excepción."
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Por qué todavía no hay MCP."
+            },
+            "issue": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Issue que lo resuelve (Org/Repo#N)."
+            }
           }
         }
       }
     },
+    "riesgo": {
+      "type": "object",
+      "description": "Reglas de riesgo propias del proyecto, que se suman a las de la plantilla (.harness/riesgo.mjs, docs/riesgo.md). No pueden rebajar las de riesgo alto de la plantilla.",
+      "properties": {
+        "alto": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Globs que hacen un cambio de riesgo 2 (aprobación humana antes de fusionar)."
+        },
+        "bajo": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Globs que cuentan como riesgo 0, como la documentación."
+        }
+      },
+      "additionalProperties": false
+    },
     "rules": {
       "type": "object",
-      "additionalProperties": { "type": "boolean" },
+      "additionalProperties": {
+        "type": "boolean"
+      },
       "properties": {
         "require_tests_to_close": {
           "type": "boolean",

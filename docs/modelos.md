@@ -25,7 +25,7 @@ capaz, el equilibrado, el eficiente). **[D]** El reparto en tres niveles es del 
 
 ## Agentes por herramienta
 
-Los tres agentes de nivel existen en cuatro herramientas. El **cuerpo y la descripción son los mismos**
+Los agentes de nivel (y `verificador_hallazgos`, de nivel frontier) existen en cuatro herramientas. El **cuerpo y la descripción son los mismos**
 (los de `.claude/agents/`, y una prueba lo vigila); lo propio de cada herramienta es la cabecera.
 
 | Agente | Claude Code | Copilot (VS Code; CLI [NV]) | Codex | OpenCode |
@@ -33,6 +33,7 @@ Los tres agentes de nivel existen en cuatro herramientas. El **cuerpo y la descr
 | `worker_fast` | `.claude/agents/worker_fast.md` | `.github/agents/worker_fast.agent.md` | `.codex/agents/worker_fast.toml` | `.opencode/agents/worker_fast.md` |
 | `worker_balanced` | `.claude/agents/worker_balanced.md` | `.github/agents/worker_balanced.agent.md` | `.codex/agents/worker_balanced.toml` | `.opencode/agents/worker_balanced.md` |
 | `reviewer_frontier` | `.claude/agents/reviewer_frontier.md` | `.github/agents/reviewer_frontier.agent.md` | `.codex/agents/reviewer_frontier.toml` | `.opencode/agents/reviewer_frontier.md` |
+| `verificador_hallazgos` | `.claude/agents/verificador_hallazgos.md` | `.github/agents/verificador_hallazgos.agent.md` | `.codex/agents/verificador_hallazgos.toml` | `.opencode/agents/verificador_hallazgos.md` |
 
 El **esfuerzo de razonamiento no se fija en ningún adaptador**: lo decide cada tarea, en la tabla
 «Delegación» del plan. Los especialistas (`security_reviewer`, `a11y_seo_auditor`, `mentor`) solo tienen
@@ -49,6 +50,7 @@ nivel a alias es [D]:
 | `worker_fast` | `haiku` | tareas mecánicas y exploración |
 | `worker_balanced` | `sonnet` | implementar lo que el plan delega |
 | `reviewer_frontier` | `opus` | revisión independiente, solo lectura |
+| `verificador_hallazgos` | `opus` | confirmar o descartar hallazgos con evidencia, solo lectura |
 | `security_reviewer` | `opus` | fronteras de confianza (opcional) |
 | `a11y_seo_auditor` | `sonnet` | accesibilidad y SEO (opcional) |
 | `mentor` | `sonnet` | explicar el porqué (opcional) |

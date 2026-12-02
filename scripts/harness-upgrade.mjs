@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 // harness-upgrade.mjs — Compara y actualiza un proyecto derivado con la plantilla SSD.
 //
-//   node scripts/harness-upgrade.mjs --check | --diff | --apply [--yes] [--replace-json <ruta>]...
-//                                    [--ref <tag|rama>] [--repo <url|ruta>]
+//   node scripts/harness-upgrade.mjs --check | --diff | --plan | --apply [--yes | --plan-id <id>] [--replace-json <ruta>]...
+//                                    [--perfil <nombre>] [--ref <tag|rama>] [--repo <url|ruta>]
 //
 // Modelo pull, 0 tokens. Clona la plantilla (git clone --depth 1 de un tag o rama,
 // no un SHA) a un directorio temporal y compara el proyecto (cwd) con ella según su
 // harness.manifest.json. Sin --ref usa el último tag vX.Y.Z.
 //   --check  SOLO LECTURA: lista la deriva.
 //   --diff   SOLO LECTURA: lo mismo, y muestra el diff de cada fichero que difiere.
+//   --plan   SOLO LECTURA: lo mismo, y resume qué escribiría --apply con un id de plan (hash de la plantilla, del perfil
+//            y de cada cambio). `--apply --plan-id <id>` aplica exactamente ese plan sin volver a preguntar, y se niega
+//            (salida 2) si algo cambió desde entonces: la plantilla, el perfil o el propio proyecto.
 //   --apply  reemplaza los ficheros `template` que difieren, tras mostrar el diff y pedir
 //            confirmación (--yes la omite). Nunca borra ni toca `project`. El bloque
 //            gestionado de AGENTS.md (entre marcadores harness:begin/end; su texto lo define
@@ -17,6 +20,13 @@
 //            nombra con --replace-json. Rechaza enlaces simbólicos (de la plantilla y del
 //            proyecto) y ediciones sin confirmar en lo que pisaría. Lo aplicado queda
 //            añadido al índice (git add), con el bit ejecutable fijado.
+// Versión: el manifiesto puede nombrar un `versionFile` (JSON con la versión de la plantilla y el perfil). Se compara
+// con el de la plantilla (salvo el perfil, que es del proyecto) y --apply lo escribe: así cada derivado dice en qué
+// versión está. Perfiles: `perfiles.<nombre>` limita lo que se propaga a esas entradas (p. ej. `minimo`, para los repos
+// sin código de aplicación); sin perfil, o con `completo`, se propaga todo. El perfil sale de --perfil o, si no se da,
+// del versionFile del proyecto; un perfil distinto de `completo` no compara los JSON mixtos.
+// El propio harness.manifest.json es de la plantilla, pero no se pisa a ciegas: se adapta a los ficheros del derivado (conserva
+// sus entradas `project` y `excluded` propias y quita las de la plantilla que allí no existen; ver mergedManifest).
 // Un fichero `optional` del manifiesto es de la plantilla pero no se exige: se compara y se reemplaza
 // solo si existe en el proyecto; si falta no es deriva y --apply no lo crea.
 // Salida: 0 sin deriva (o aplicado) · 1 deriva en ficheros de plantilla o en el bloque (o
@@ -27,6 +37,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
 const paint = (code) => (s) => (process.env.NO_COLOR ? s : `\x1b[${code}m${s}\x1b[0m`);
@@ -34,9 +45,12 @@ const ok = (s) => console.log(`${paint('0;32')('[OK]')}    ${s}`);
 const warn = (s) => console.log(`${paint('0;33')('[WARN]')}  ${s}`);
 const fail = (s) => console.log(`${paint('0;31')('[FAIL]')}  ${s}`);
 
-const USAGE = 'Uso: node scripts/harness-upgrade.mjs --check | --diff | --apply [--yes] [--replace-json <ruta>]... [--ref <tag|rama>] [--repo <url|ruta>]';
+const USAGE = 'Uso: node scripts/harness-upgrade.mjs --check | --diff | --plan | --apply [--yes | --plan-id <id>] [--replace-json <ruta>]... [--perfil <nombre>] [--ref <tag|rama>] [--repo <url|ruta>]';
 const DEFAULT_REPO = 'https://github.com/Cenit-Digital/TemplateSSDUncleBob.git';
-const MODES = ['--check', '--diff', '--apply'];
+const MODES = ['--check', '--diff', '--plan', '--apply'];
+const COMPLETO = 'completo';
+const MANIFEST = 'harness.manifest.json';
+const CATEGORIES = ['template', 'optional', 'executable', 'mixedBlock', 'mixedJson', 'project', 'excluded'];
 const ROOT = process.cwd();
 const die = (msg) => { throw new Error(msg); };
 
@@ -65,22 +79,28 @@ const ask = (question) => new Promise((resolve) => {
 });
 
 function parseArgs(argv) {
-  const o = { mode: null, yes: false, json: [], ref: null, repo: DEFAULT_REPO };
+  const o = { mode: null, yes: false, json: [], ref: null, repo: DEFAULT_REPO, planId: null, perfil: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (MODES.includes(a)) {
       if (o.mode) die(`Usa un solo modo (${o.mode} y ${a}). ${USAGE}`);
       o.mode = a;
     } else if (a === '--yes') o.yes = true;
-    else if (a === '--ref' || a === '--repo' || a === '--replace-json') {
+    else if (['--ref', '--repo', '--replace-json', '--plan-id', '--perfil'].includes(a)) {
       const v = argv[++i];
       if (!v || v.startsWith('--')) die(`${a} necesita un valor. ${USAGE}`);
       if (a === '--replace-json') o.json.push(v);
-      else o[a.slice(2)] = v;
+      else if (a === '--plan-id') o.planId = v;
+      else if (a === '--perfil') {
+        if (!/^[a-z][a-z0-9-]*$/.test(v)) die(`--perfil: nombre no válido «${v}». ${USAGE}`);
+        o.perfil = v;
+      } else o[a.slice(2)] = v;
     } else die(`Argumento desconocido: ${a}. ${USAGE}`);
   }
   if (!o.mode) die(`Falta el modo. ${USAGE}`);
-  if ((o.yes || o.json.length) && o.mode !== '--apply') die(`--yes y --replace-json solo valen con --apply. ${USAGE}`);
+  if ((o.yes || o.planId) && o.mode !== '--apply') die(`--yes y --plan-id solo valen con --apply. ${USAGE}`);
+  if (o.json.length && o.mode !== '--apply' && o.mode !== '--plan') die(`--replace-json solo vale con --plan o --apply. ${USAGE}`);
+  if (o.yes && o.planId) die(`Usa --yes o --plan-id, no los dos. ${USAGE}`);
   if (fs.existsSync(o.repo)) o.repo = pathToFileURL(path.resolve(o.repo)).href;
   return o;
 }
@@ -104,6 +124,19 @@ function loadManifest(dir, files) {
   }
   for (const e of [...m.template, ...m.optional, ...m.mixedBlock, ...m.mixedJson]) {
     if (!files.some((f) => covers(e, f))) die(`El manifiesto lista "${e}", que no existe en la plantilla.`);
+  }
+  if (m.versionFile !== undefined && !(safe(m.versionFile) && files.includes(m.versionFile) && m.project.includes(m.versionFile))) {
+    die('harness.manifest.json: "versionFile" debe ser la ruta relativa segura de un fichero de la plantilla, en "project" (lo escribe el script, no se copia).');
+  }
+  if (m.perfiles !== undefined) {
+    if (!m.perfiles || typeof m.perfiles !== 'object' || Array.isArray(m.perfiles)) die('harness.manifest.json: "perfiles" debe ser un objeto {nombre: [entradas]}.');
+    for (const [n, entries] of Object.entries(m.perfiles)) {
+      if (!/^[a-z][a-z0-9-]*$/.test(n) || n === COMPLETO) die(`harness.manifest.json: perfil «${n}» no válido (minúsculas; «${COMPLETO}» es el implícito).`);
+      if (!Array.isArray(entries) || !entries.every(safe)) die(`harness.manifest.json: el perfil «${n}» debe ser una lista de rutas relativas seguras.`);
+      for (const e of entries) {
+        if (![...m.template, ...m.optional, ...m.mixedBlock].includes(e)) die(`harness.manifest.json: el perfil «${n}» lista «${e}», que no es una entrada de template, optional ni mixedBlock.`);
+      }
+    }
   }
   if (m.mixedBlock.length > 0 && !(safe(m.blockSource) && files.includes(m.blockSource))) {
     die('harness.manifest.json: "blockSource" debe ser la ruta relativa segura de un fichero de la plantilla (hay mixedBlock).');
@@ -197,6 +230,91 @@ function showDiff(tmp, rel, next) {
   spawnSync('git', ['--no-pager', 'diff', '--no-index', '--no-ext-diff', '--no-color', '--ignore-cr-at-eol', '--', `old/${rel}`, `new/${rel}`], { cwd: stage, stdio: 'inherit' });
 }
 
+/**
+ * El manifiesto que le toca al derivado: el de la plantilla, adaptado a sus ficheros, porque su CI comprueba que el manifiesto
+ * clasifica cada fichero rastreado y que cada entrada tiene ficheros.
+ * - Se conservan las entradas `project` y `excluded` que añadió el derivado (sus ficheros propios), salvo las que no son rutas
+ *   seguras o que la plantilla ya clasifica en otra categoría, que se descartan con aviso (la plantilla manda).
+ * - Se quitan las entradas `project` y `excluded` de la plantilla que no cubren ningún fichero del derivado (las que solo
+ *   existen en la plantilla, como su propio mapa de CI). Las de `template` se quedan (--apply las crea) y las `optional` también:
+ *   borrar un especialista no es deriva. Sin git no se quita nada.
+ * Si el resultado es el de la plantilla, su texto tal cual (byte a byte).
+ */
+function mergedManifest(templateText, projectText, m) {
+  let mine;
+  try { mine = JSON.parse(projectText); } catch { warn(`${MANIFEST} del proyecto no es JSON válido: se sustituye por el de la plantilla.`); return templateText; }
+  const out = JSON.parse(templateText);
+  const tracked = git(['ls-files', '-z'], ROOT, true)?.split('\0').filter(Boolean) ?? null;
+  const used = (e) => tracked === null || tracked.some((f) => covers(e, f));
+  let changed = false;
+  for (const k of ['project', 'excluded']) {
+    const kept = (out[k] ?? []).filter((e) => e === m.versionFile || used(e));
+    if (kept.length !== (out[k] ?? []).length) { out[k] = kept; changed = true; }
+  }
+  const dropped = [];
+  for (const k of ['project', 'excluded']) {
+    const own = Array.isArray(mine?.[k]) ? [...new Set(mine[k])].filter((e) => !(m[k] ?? []).includes(e)) : [];
+    for (const e of own) {
+      const others = CATEGORIES.filter((c) => c !== k).flatMap((c) => out[c] ?? []);
+      if (safe(e) && used(e) && !others.some((x) => covers(x, e) || covers(e, x))) { out[k] = [...out[k], e]; changed = true; }
+      else dropped.push(e);
+    }
+  }
+  if (dropped.length) warn(`${MANIFEST}: entradas propias que la plantilla clasifica de otra forma o que no tienen ficheros (se descartan): ${dropped.join(', ')}`);
+  return changed ? `${JSON.stringify(out, null, 2)}\n` : templateText;
+}
+
+/** {version, perfil} del versionFile del proyecto, o null si no existe; aborta si no es JSON válido. */
+function readVersion(rel) {
+  const p = path.join(ROOT, rel);
+  if (!fs.existsSync(p)) return null;
+  try { return JSON.parse(read(p)); } catch (e) { return die(`${rel} no es JSON válido (${e.message}); corrígelo o bórralo y vuelve a aplicar.`); }
+}
+
+/** El versionFile que le toca al proyecto: el de la plantilla con el perfil del proyecto. */
+function versionText(tmp, rel, perfil) {
+  let v;
+  try { v = JSON.parse(read(path.join(tmp, rel))); } catch (e) { return die(`La plantilla trae un ${rel} que no es JSON válido (${e.message}).`); }
+  if (typeof v?.version !== 'string' || !v.version) die(`La plantilla trae un ${rel} sin "version".`);
+  return `${JSON.stringify({ ...v, perfil }, null, 2)}\n`;
+}
+
+/** Id del plan: hash de la plantilla (ref y commit), el perfil y cada cambio con su contenido. Doce caracteres bastan para leerlo. */
+function planId(tmp, ref, perfil, todo) {
+  const h = createHash('sha256').update(JSON.stringify([ref, git(['rev-parse', 'HEAD'], tmp).trim(), perfil]));
+  for (const [f, content] of [...todo].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    const body = typeof content === 'string' ? content : content ? read(path.join(tmp, f)) : '';
+    h.update(`\0${f}\0${content === false ? 'x' : 'c'}\0${createHash('sha256').update(body).digest('hex')}`);
+  }
+  return h.digest('hex').slice(0, 12);
+}
+
+/** Resumen de lo que haría --apply, agrupado, con el id para aplicarlo tal cual. */
+function printPlan(id, ref, perfil, todo, m, opts) {
+  const kinds = { add: [], update: [], exec: [] };
+  for (const [f, content] of todo) {
+    if (content === false) kinds.exec.push(f);
+    else if (fs.existsSync(path.join(ROOT, f))) kinds.update.push(f);
+    else kinds.add.push(f);
+  }
+  console.log(`\nPlan ${id} · plantilla ${ref} · perfil «${perfil}» · ${todo.size} cambio(s)`);
+  for (const [k, label] of [['add', 'Se añaden'], ['update', 'Se actualizan'], ['exec', 'Solo el bit ejecutable']]) {
+    if (kinds[k].length) console.log(`${label} (${kinds[k].length}):\n${kinds[k].map((f) => `  - ${f}`).join('\n')}`);
+  }
+  if (todo.size === 0) console.log('Nada que aplicar.');
+  else {
+    // El comando repite todo lo que cambia el plan: el perfil (si se dio o no es el implícito), el repo de la plantilla
+    // (si no es el de siempre) y cada --replace-json. Si no, --apply calcularía otro plan y se negaría.
+    const extra = [
+      ...(opts.perfil !== null || perfil !== COMPLETO ? [`--perfil ${perfil}`] : []),
+      ...(opts.repo !== DEFAULT_REPO ? [`--repo ${opts.repo}`] : []),
+      ...opts.json.map((f) => `--replace-json ${f}`),
+    ];
+    console.log(`\nNo se ha escrito nada. Para aplicar exactamente este plan:\n  node scripts/harness-upgrade.mjs --apply --plan-id ${id} --ref ${ref}${extra.map((x) => ` ${x}`).join('')}`);
+  }
+  if (m.mixedJson.length && perfil === COMPLETO && !opts.json.length) console.log(`Los JSON mixtos (${m.mixedJson.join(', ')}) solo se reemplazan con --replace-json (también en --plan).`);
+}
+
 /** Valida todo antes de escribir, pide confirmación, copia y añade al índice. Devuelve la salida. */
 async function applyChanges(tmp, m, todo, yes) {
   const rels = [...todo.keys()];
@@ -238,17 +356,30 @@ async function main() {
     ok(`plantilla ${ref} (${git(['rev-parse', '--short', 'HEAD'], tmp).trim()}) de ${opts.repo}`);
     for (const f of opts.json) if (!m.mixedJson.includes(f)) die(`--replace-json ${f}: no es un JSON mixto del manifiesto.`);
 
-    const owned = files.filter((f) => m.template.some((e) => covers(e, f)));
-    const optional = files.filter((f) => m.optional.some((e) => covers(e, f)));
-    const links = [...owned, ...optional, ...m.mixedJson, m.blockSource].filter((f) => modes.get(f) === '120000');
+    const version = m.versionFile ? readVersion(m.versionFile) : null;
+    const perfil = opts.perfil ?? version?.perfil ?? COMPLETO;
+    if (perfil !== COMPLETO && !Object.hasOwn(m.perfiles ?? {}, perfil)) die(`El perfil «${perfil}» no existe en la plantilla ${ref} (hay: ${[COMPLETO, ...Object.keys(m.perfiles ?? {})].join(', ')}).`);
+    const inPerfil = perfil === COMPLETO ? () => true : (f) => m.perfiles[perfil].some((e) => covers(e, f));
+    if (perfil !== COMPLETO) ok(`perfil «${perfil}»: solo se compara lo que el perfil propaga.`);
+    const mixedBlock = m.mixedBlock.filter(inPerfil);
+    const mixedJson = perfil === COMPLETO ? m.mixedJson : [];
+    const owned = files.filter((f) => m.template.some((e) => covers(e, f)) && inPerfil(f));
+    const optional = files.filter((f) => m.optional.some((e) => covers(e, f)) && inPerfil(f));
+    const links = [...owned, ...optional, ...mixedJson, m.blockSource].filter((f) => modes.get(f) === '120000');
     if (links.length > 0) die(`La plantilla trae enlaces simbólicos entre lo que se propaga (no se reemplazan): ${links.join(', ')}`);
-    const block = m.mixedBlock.length > 0 ? loadBlock(tmp, m) : null;
+    const block = mixedBlock.length > 0 ? loadBlock(tmp, m) : null;
     const todo = new Map(); // ruta → true si hay que copiar su contenido, false si solo el bit ejecutable
     const differs = []; // rutas cuyo contenido difiere (las que enseña --diff)
     let drift = 0;
     for (const f of owned) {
       const mine = path.join(ROOT, f);
       if (!fs.existsSync(mine)) { fail(`falta: ${f}`); drift++; todo.set(f, true); differs.push(f); continue; }
+      if (f === MANIFEST) {
+        // El manifiesto es de la plantilla, pero las entradas `project` que el derivado añadió son suyas: se conservan.
+        const next = mergedManifest(read(path.join(tmp, f)), read(mine), m);
+        if (read(mine) !== next) { fail(`difiere: ${f}`); drift++; todo.set(f, next); differs.push(f); }
+        continue;
+      }
       if (read(mine) !== read(path.join(tmp, f))) { fail(`difiere: ${f}`); drift++; todo.set(f, true); differs.push(f); }
       if (m.executable.includes(f) && isExecutable(f) === false) { fail(`sin bit ejecutable: ${f} (git update-index --chmod=+x)`); drift++; todo.set(f, todo.get(f) ?? false); }
     }
@@ -261,7 +392,7 @@ async function main() {
     if (drift === 0) ok(`${owned.length + optional.length - absent.length} ficheros de plantilla sin deriva.`);
     if (absent.length > 0) ok(`opcionales que no tienes (no son deriva): ${absent.join(', ')}`);
 
-    for (const f of m.mixedBlock) {
+    for (const f of mixedBlock) {
       const gone = !fs.existsSync(path.join(ROOT, f));
       let r;
       try { r = placeBlock(gone ? '' : fs.readFileSync(path.join(ROOT, f), 'utf8'), block); } catch (e) {
@@ -272,12 +403,21 @@ async function main() {
       fail(`${f}: ${gone ? 'falta' : r.kind === 'add' ? 'sin bloque gestionado' : 'el bloque gestionado difiere de la plantilla'}`);
       drift++; todo.set(f, r.next); differs.push(f);
     }
-    for (const f of m.mixedJson) {
+    for (const f of mixedJson) {
       const gone = !fs.existsSync(path.join(ROOT, f));
       if (!gone && read(path.join(ROOT, f)) === read(path.join(tmp, f))) { ok(`${f}: igual que la plantilla.`); continue; }
       differs.push(f);
       if (opts.json.includes(f)) { todo.set(f, true); warn(`${f}: se reemplazará (--replace-json).`); }
       else warn(`${f}: ${gone ? 'falta' : 'difiere de la plantilla'} (JSON mixto; revísalo, el reemplazo es explícito: --apply --replace-json ${f}).`);
+    }
+    if (m.versionFile) {
+      const next = versionText(tmp, m.versionFile, perfil);
+      const mine = path.join(ROOT, m.versionFile);
+      if (fs.existsSync(mine) && read(mine) === next) ok(`${m.versionFile}: ${JSON.parse(next).version}, perfil «${perfil}».`);
+      else {
+        fail(`${m.versionFile}: ${version ? `${version.version ?? '¿?'} (perfil «${version.perfil ?? COMPLETO}»)` : 'falta'} → ${JSON.parse(next).version} (perfil «${perfil}»)`);
+        drift++; todo.set(m.versionFile, next); differs.push(m.versionFile);
+      }
     }
     const linked = projectLinks([...todo.keys()]);
     if (linked.length > 0) {
@@ -285,9 +425,12 @@ async function main() {
       if (opts.mode === '--apply') die(msg);
       fail(msg); drift++;
     }
-    if (opts.mode !== '--check') for (const f of differs) if (opts.mode === '--diff' || todo.has(f)) showDiff(tmp, f, todo.get(f));
+    if (opts.mode === '--diff' || opts.mode === '--apply') for (const f of differs) if (opts.mode === '--diff' || todo.has(f)) showDiff(tmp, f, todo.get(f));
     if (drift > 0 && opts.mode !== '--apply') fail(`Deriva en ${drift} comprobación(es).`);
-    process.exitCode = opts.mode === '--apply' ? await applyChanges(tmp, m, todo, opts.yes) : Number(drift > 0);
+    const id = planId(tmp, ref, perfil, todo);
+    if (opts.mode === '--plan') printPlan(id, ref, perfil, todo, m, opts);
+    if (opts.mode === '--apply' && opts.planId && opts.planId !== id) die(`El plan cambió desde que lo aprobaste (${opts.planId} → ${id}): vuelve a lanzar --plan y revísalo.`);
+    process.exitCode = opts.mode === '--apply' ? await applyChanges(tmp, m, todo, opts.yes || Boolean(opts.planId)) : Number(drift > 0);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
