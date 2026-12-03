@@ -17,7 +17,10 @@ const keys = (value, allowed) => value && typeof value === 'object' && !Array.is
   && Object.keys(value).every((key) => allowed.includes(key));
 
 export function validConfig(config) {
-  return keys(config, ['$schema', 'version', 'smoke', 'sensitive', 'families']) && config.version === 1
+  return keys(config, ['$schema', 'version', 'smoke', 'sensitive', 'families', 'affectedRunner']) && config.version === 1
+    && (config.affectedRunner === undefined || (Array.isArray(config.affectedRunner) && config.affectedRunner.length > 0
+      && config.affectedRunner.every(a => typeof a === 'string' && a.length > 0 && !/[\x00-\x1f\x7f]/.test(a))
+      && !config.affectedRunner[0].startsWith('-')))
     && (config.$schema === undefined || typeof config.$schema === 'string')
     && strings(config.smoke, pattern, true) && strings(config.sensitive, canonical)
     && Array.isArray(config.families) && config.families.length > 0

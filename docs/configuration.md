@@ -89,3 +89,7 @@ Para Python, [Cosmic Ray](https://cosmic-ray.readthedocs.io/en/latest/reference/
 4. Pon `require_tests_to_close` y `require_mutation_to_close` a `true` si quieres que `verify` exija el comando de tests y ejecute la mutación (con `false`, `verify` no ejecuta la mutación).
 5. Ajusta `paths` si tu layout no usa `src/`/`tests/`.
 6. `bin/harness init` en verde → listo.
+
+## Selección de pruebas en CI
+
+El mapa de pruebas del proyecto y los scripts opcionales de selección e incidencias se describen en [CI selectiva](ci-selectiva.md). La selección conserva la suite completa ante rutas sensibles o desconocidas y en main y la ejecución nocturna.

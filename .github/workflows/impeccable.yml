@@ -32,16 +32,16 @@ env:
 jobs:
   diseno:
     name: Diseño (Impeccable)
-    if: vars.CI_RUNNER != 'cenit-runners'
+    if: vars.CI_RUNNER != 'cenit-runners' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - &checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - &setup_node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
           package-manager-cache: false # sin caché automático: falla con "packageManager: pnpm" (ver pr-body.yml)
@@ -51,7 +51,7 @@ jobs:
 
   diseno-propio:
     name: Diseño (Impeccable) (runners propios)
-    if: vars.CI_RUNNER == 'cenit-runners'
+    if: vars.CI_RUNNER == 'cenit-runners' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: cenit-runners
     timeout-minutes: 15
     container:

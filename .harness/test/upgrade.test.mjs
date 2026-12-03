@@ -12,9 +12,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+/**
+ * ¿Corre en la propia plantilla? Los derivados que conservan copias de estos tests los ejecutan sobre SUS ficheros; los que
+ * comprueban ficheros del proyecto (su harness-ci.yml, su incidencias-ci.yml) solo tienen sentido aquí. En Actions lo dice
+ * GITHUB_REPOSITORY; en local, el remoto origin.
+ */
+const esLaPlantilla = (repo) => /(^|[/:])Cenit-Digital\/TemplateSSDUncleBob(\.git)?$/.test(repo);
+const ES_PLANTILLA = esLaPlantilla(process.env.GITHUB_REPOSITORY
+  ?? spawnSync('git', ['config', '--get', 'remote.origin.url'], { cwd: REPO, encoding: 'utf8' }).stdout.trim());
+const SOLO_PLANTILLA = !ES_PLANTILLA && 'comprueba un fichero que en un derivado es del proyecto';
 const SCRIPT = path.join(REPO, 'scripts', 'harness-upgrade.mjs');
 const dirs = [];
 after(() => dirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
@@ -28,6 +37,9 @@ const git = (cwd, ...args) => {
   assert.equal(r.status, 0, r.stderr);
   return r.stdout;
 };
+
+/** Skills de terceros que la plantilla distribuye sin tocar (de plantilla en el manifiesto). */
+const VENDORED_SKILLS = ['.claude/skills/impeccable', '.agents/skills/impeccable'];
 
 const BLOCK = '<!-- harness:begin -->\n## Arnés\n- uno\n<!-- harness:end -->\n';
 const MANIFEST = { version: 1, template: ['a.txt', 'dir/', 'run.sh'], executable: ['run.sh'], mixedBlock: ['AGENTS.md'], blockSource: 'blk.md', mixedJson: ['cfg.json'], project: ['proj.txt'], excluded: ['blk.md'] };
@@ -431,17 +443,37 @@ test('el manifiesto real clasifica cada fichero rastreado en exactamente una cat
     const hit = cats.filter((c) => (m[c] ?? []).some((e) => covers(e, f)));
     assert.equal(hit.length, 1, `${f}: en ${hit.length} categorías (${hit})`);
   }
-  for (const e of cats.flatMap((c) => (m[c] ?? []))) assert.ok(Object.keys(files).some((f) => covers(e, f)), `entrada sin ficheros: ${e}`);
+  for (const c of cats) {
+    // En un derivado, un especialista `optional` que se borró no tiene ficheros, y es lo previsto (docs/tooling.md).
+    if (c === 'optional' && !ES_PLANTILLA) continue;
+    for (const e of m[c] ?? []) assert.ok(Object.keys(files).some((f) => covers(e, f)), `entrada sin ficheros: ${e}`);
+  }
   for (const x of m.executable) {
-    assert.ok(m.template.includes(x), `${x} no está en template`);
+    assert.ok(m.template.some((e) => covers(e, x)), `${x} no está en template`); // puede caer en un directorio de plantilla
     assert.equal(files[x], '100755', `${x} perdió el bit ejecutable`);
   }
   assert.ok(files[m.blockSource], `blockSource ${m.blockSource} no es un fichero rastreado`);
 });
 
-test('docs/architecture.md y docs/conventions.md son del proyecto: un derivado con contenido propio no muestra deriva y --apply no los reemplaza', () => {
+test('el observador heredado sigue al productor de diseño en main con el intento del evento', { skip: SOLO_PLANTILLA }, () => {
+  const producer = readRepo('.github/workflows/impeccable.yml').match(/^name: (.+)$/m)[1];
+  const observer = readRepo('.github/workflows/incidencias-ci.yml');
+  assert.match(observer, /^  workflow_run:/m);
+  assert.ok(observer.includes(`workflows: ['${producer}']`));
+  assert.match(observer, /branches: \[main\]/);
+  assert.match(observer, /types: \[completed\]/);
+  const own = "vars.CI_RUNNER == 'cenit-runners' && github.event.repository.private && github.repository_owner == 'Cenit-Digital'";
+  assert.ok(observer.includes(own + ' &&') && observer.includes('!(' + own + ') &&'));
+  assert.match(observer, /workflow_run\.head_repository\.full_name == github\.repository/);
+  assert.match(observer, /URL_RUN: \$\{\{ github\.event\.workflow_run\.html_url \}\}/);
+  assert.match(observer, /node \.harness\/ci-report\.mjs/);
+  assert.doesNotMatch(observer, /--attempt|GITHUB_RUN_ATTEMPT/);
+});
+
+test('los documentos y el observador de CI propios del derivado se conservan al aplicar una actualización', { skip: SOLO_PLANTILLA }, () => {
   const m = JSON.parse(fs.readFileSync(path.join(REPO, 'harness.manifest.json'), 'utf8'));
-  const mine = { 'docs/architecture.md': '# Arquitectura de mi proyecto\n', 'docs/conventions.md': '# Convenciones de mi proyecto\n' };
+  const mine = { 'docs/architecture.md': '# Arquitectura de mi proyecto\n', 'docs/conventions.md': '# Convenciones de mi proyecto\n',
+    '.github/workflows/incidencias-ci.yml': 'name: Avisos de mi proyecto\n' };
   for (const f of Object.keys(mine)) {
     assert.ok(m.project.includes(f), `${f} no está en project`);
     assert.ok(!m.template.includes(f), `${f} sigue en template`);
@@ -506,17 +538,19 @@ test('lo que se propaga a los derivados no cita el ADR ni sus números de decisi
   const m = JSON.parse(fs.readFileSync(path.join(REPO, 'harness.manifest.json'), 'utf8'));
   const covers = (e, f) => (e.endsWith('/') ? f.startsWith(e) : f === e);
   const tracked = git(REPO, 'ls-files', '-z').split('\0').filter(Boolean);
-  for (const f of tracked.filter((t) => [...m.template, ...(m.optional ?? []), m.blockSource].some((e) => covers(e, t)))) {
+  // La skill Impeccable es de terceros y va sin tocar (su «D3» es la librería d3.js): se comprueba aparte, por versión y licencia.
+  const vendored = (t) => VENDORED_SKILLS.some((d) => t.startsWith(`${d}/`));
+  for (const f of tracked.filter((t) => !vendored(t) && [...m.template, ...(m.optional ?? []), m.blockSource].some((e) => covers(e, t)))) {
     const hit = /\bADR\b|\bD\d{1,2}\b/.exec(fs.readFileSync(path.join(REPO, f), 'utf8'));
     assert.equal(hit, null, `${f}: cita «${hit?.[0]}», que los derivados no tienen`);
   }
 });
 
 const TIER_AGENTS = {
-  worker_fast: 'haiku', worker_balanced: 'sonnet', reviewer_frontier: 'opus',
+  worker_fast: 'haiku', worker_balanced: 'sonnet', reviewer_frontier: 'opus', verificador_hallazgos: 'opus',
   security_reviewer: 'opus', a11y_seo_auditor: 'sonnet', mentor: 'sonnet',
 };
-const READ_ONLY = ['reviewer_frontier', 'security_reviewer', 'a11y_seo_auditor', 'mentor'];
+const READ_ONLY = ['reviewer_frontier', 'verificador_hallazgos', 'security_reviewer', 'a11y_seo_auditor', 'mentor'];
 const agentFile = (name) => fs.readFileSync(path.join(REPO, '.claude', 'agents', `${name}.md`), 'utf8').replace(/\r\n/g, '\n');
 
 test('los agentes de nivel y los especialistas fijan su modelo y su front matter es válido', () => {
@@ -757,6 +791,20 @@ test('el detector de setup-node distingue los pasos con el caché automático de
   assert.deepEqual(ok('      - uses: actions/checkout@v5\n        with:\n          package-manager-cache: false\n'), []);
 });
 
+test('los workflows distribuidos fijan setup-node a una revisión sin el DEP0040 de v5', () => {
+  // harness-ci.yml es del proyecto en un derivado: solo se exige aquí.
+  for (const workflow of [...(ES_PLANTILLA ? ['harness-ci'] : []), 'impeccable', 'pr-body']) {
+    const source = fs.readFileSync(path.join(REPO, '.github/workflows', workflow + '.yml'), 'utf8');
+    const steps = setupNodeSteps(source);
+    assert.ok(steps.length > 0, workflow);
+    for (const { line } of steps) {
+      const use = source.split(/\r?\n/)[line - 1];
+      assert.match(use, /actions\/setup-node@[a-f0-9]{40}(?:\s|$)/, workflow);
+      assert.ok(!use.includes('a0853c24544627f65ddf259abe73b1d18a591444'), workflow);
+    }
+  }
+});
+
 test('todo paso actions/setup-node de los workflows desactiva el caché automático (con pnpm en el derivado falla antes de llegar al script)', () => {
   const flows = git(REPO, 'ls-files', '-z').split('\0').filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f));
   const found = {};
@@ -846,7 +894,8 @@ test('CLAUDE.md es mínimo: no repite el arranque de AGENTS.md, solo nombra ruta
 
 // Capa 2: los agentes de nivel en Copilot, Codex y OpenCode. El cuerpo y la descripción son los de .claude/agents/ (una sola
 // fuente de texto, copiada); lo propio de cada herramienta es la cabecera, y su modelo, el de docs/modelos.md.
-const ADAPT_LEVELS = { worker_fast: 'fast', worker_balanced: 'balanced', reviewer_frontier: 'frontier' };
+const ADAPT_LEVELS = { worker_fast: 'fast', worker_balanced: 'balanced', reviewer_frontier: 'frontier', verificador_hallazgos: 'frontier' };
+const ADAPT_READ_ONLY = ['reviewer_frontier', 'verificador_hallazgos'];
 const ADAPT_PATH = {
   Copilot: (n) => `.github/agents/${n}.agent.md`,
   Codex: (n) => `.codex/agents/${n}.toml`,
@@ -961,17 +1010,17 @@ test('cada adaptador usa exactamente las claves previstas de su herramienta (ni 
   for (const name of Object.keys(ADAPT_LEVELS)) {
     assert.deepEqual(sorted(adaptFront(adaptText(ADAPT_PATH.Copilot(name)), name).keys), ['description', 'model', 'name', 'tools'], `Copilot ${name}`);
     assert.deepEqual(sorted(adaptToml(adaptText(ADAPT_PATH.Codex(name)), name).keys), ['description', 'model', 'name'], `Codex ${name}`);
-    assert.deepEqual(sorted(adaptFront(adaptText(ADAPT_PATH.OpenCode(name)), name).keys), name === 'reviewer_frontier' ? ['description', 'mode', 'permission'] : ['description', 'mode'], `OpenCode ${name}`);
+    assert.deepEqual(sorted(adaptFront(adaptText(ADAPT_PATH.OpenCode(name)), name).keys), ADAPT_READ_ONLY.includes(name) ? ['description', 'mode', 'permission'] : ['description', 'mode'], `OpenCode ${name}`);
   }
 });
 
-test('reviewer_frontier no puede editar donde la herramienta lo permite, y los trabajadores sí', () => {
+test('reviewer_frontier y verificador_hallazgos no pueden editar donde la herramienta lo permite, y los trabajadores sí', () => {
   const tools = (name) => adaptList(adaptFront(adaptText(ADAPT_PATH.Copilot(name)), name).keys.tools, `Copilot ${name}.tools`);
-  assert.deepEqual(tools('reviewer_frontier'), ['read', 'search', 'execute']);
+  for (const name of ADAPT_READ_ONLY) assert.deepEqual(tools(name), ['read', 'search', 'execute']);
   for (const name of ['worker_fast', 'worker_balanced']) assert.deepEqual(tools(name), ['read', 'edit', 'search', 'execute']);
   // OpenCode: el bloque sangrado bajo `permission:` es exactamente `edit: deny` en el revisor y no existe en los trabajadores
   const indented = (name) => adaptFront(adaptText(ADAPT_PATH.OpenCode(name)), name).raw.split('\n').filter((l) => /^\s/.test(l));
-  assert.deepEqual(indented('reviewer_frontier'), ['  edit: deny']);
+  for (const name of ADAPT_READ_ONLY) assert.deepEqual(indented(name), ['  edit: deny']);
   for (const name of ['worker_fast', 'worker_balanced']) assert.deepEqual(indented(name), []);
 });
 
@@ -1229,4 +1278,249 @@ test('las plantillas de PR y de issue citan el generador y no dejan el issue opc
   for (const t of [pr, issue]) assert.doesNotMatch(t, /scripts\/impacto-tareas/);
   assert.match(issue, /`revisit`/);
   assert.match(issue, /requiere el OK de la persona/);
+});
+
+// --- Impeccable: la skill de diseño se propaga y la versión, la licencia y la regla no se pierden ---
+
+const IMPECCABLE_AGENTS = ['asset-producer', 'documenter', 'finish-reviewer', 'manual-edit-applier', 'motion-reviewer']
+  .map((n) => `.claude/agents/impeccable-${n}.md`);
+
+test('Impeccable: el manifiesto real propaga las dos copias de la skill, sus subagentes, la puerta y su workflow', () => {
+  const m = JSON.parse(fs.readFileSync(path.join(REPO, 'harness.manifest.json'), 'utf8'));
+  const covers = (e, f) => (e.endsWith('/') ? f.startsWith(e) : f === e);
+  const tracked = git(REPO, 'ls-files', '-z').split('\0').filter(Boolean);
+  const want = [...VENDORED_SKILLS.flatMap((d) => tracked.filter((t) => t.startsWith(`${d}/`))), ...IMPECCABLE_AGENTS,
+    '.github/workflows/impeccable.yml', '.harness/impeccable-gate.mjs', 'docs/impeccable.md'];
+  assert.ok(want.length > 100, `pocas rutas de la skill rastreadas (${want.length})`);
+  for (const f of want) {
+    assert.ok(tracked.includes(f), `${f} no está rastreado`);
+    assert.ok(m.template.some((e) => covers(e, f)), `${f} no es de plantilla`);
+  }
+  for (const d of VENDORED_SKILLS) assert.ok(m.executable.includes(`${d}/scripts/impeccable`), `${d}/scripts/impeccable no está en executable`);
+  assert.ok(!m.excluded.includes('.agents/skills/'), '.agents/skills/ entero sigue excluido');
+});
+
+test('Impeccable: un derivado sin la skill tiene deriva y --apply la trae con el lanzador ejecutable', () => {
+  const m = JSON.parse(fs.readFileSync(path.join(REPO, 'harness.manifest.json'), 'utf8'));
+  const tracked = git(REPO, 'ls-files', '-z').split('\0').filter(Boolean);
+  const copy = (skip, tag) => {
+    const d = tmp();
+    for (const f of tracked.filter((t) => !skip(t))) {
+      fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true });
+      fs.copyFileSync(path.join(REPO, f), path.join(d, f));
+    }
+    git(d, 'init', '-q', '-b', 'main');
+    git(d, 'add', '-A');
+    for (const x of m.executable.filter((e) => fs.existsSync(path.join(d, e)))) git(d, 'update-index', '--chmod=+x', x);
+    git(d, 'commit', '-q', '-m', 't');
+    if (tag) git(d, 'tag', 'v1.0.0');
+    return d;
+  };
+  const isSkill = (t) => VENDORED_SKILLS.some((d) => t.startsWith(`${d}/`)) || IMPECCABLE_AGENTS.includes(t);
+  const template = copy(() => false, true);
+  const derived = copy(isSkill);
+  const check = run(template, derived);
+  assert.equal(check.code, 1, check.out);
+  for (const f of [`${VENDORED_SKILLS[0]}/SKILL.md`, `${VENDORED_SKILLS[1]}/SKILL.md`, IMPECCABLE_AGENTS[0]]) assert.match(check.out, new RegExp(`falta: ${f.replace(/\./g, '\\.')}`));
+  // --apply enseña el diff de unos 5 MB: más que el maxBuffer por defecto de spawnSync (1 MiB), que mataría el proceso.
+  const r = spawnSync(process.execPath, [SCRIPT, ...APPLY, '--repo', template], { cwd: derived, env: ENV, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  assert.equal(r.status, 0, r.stderr || r.stdout.slice(-2000));
+  for (const d of VENDORED_SKILLS) assert.match(git(derived, 'ls-files', '-s', `${d}/scripts/impeccable`), /^100755 /);
+  assert.equal(run(template, derived).code, 0);
+});
+
+test('Impeccable: las dos copias declaran la versión que fija la puerta y conservan LICENSE (Apache-2.0) y NOTICE.md', async () => {
+  const { VERSION, SKILL_DIRS, skillVersion } = await import(pathToFileURL(path.join(REPO, '.harness', 'impeccable-gate.mjs')).href);
+  assert.deepEqual(SKILL_DIRS, VENDORED_SKILLS);
+  for (const d of VENDORED_SKILLS) assert.equal(skillVersion(REPO, d), VERSION, `${d}/SKILL.md`);
+  const lic = VENDORED_SKILLS.map((d) => fs.readFileSync(path.join(REPO, d, 'LICENSE'), 'utf8'));
+  assert.equal(lic[0], lic[1]);
+  assert.match(lic[0], /Apache License\s+Version 2\.0, January 2004/);
+  const notice = VENDORED_SKILLS.map((d) => fs.readFileSync(path.join(REPO, d, 'NOTICE.md'), 'utf8'));
+  assert.equal(notice[0], notice[1]);
+  assert.match(notice[0], /platform-design-skills/);
+  const wf = fs.readFileSync(path.join(REPO, '.github', 'workflows', 'impeccable.yml'), 'utf8');
+  assert.match(wf, /node \.harness\/impeccable-gate\.mjs/);
+  assert.match(fs.readFileSync(path.join(REPO, 'docs', 'impeccable.md'), 'utf8'), new RegExp(`impeccable@${VERSION.replace(/\./g, '\\.')}`));
+});
+
+test('Impeccable: el bloque gestionado manda toda UI por la skill y retira Claude Design y frontend-design', () => {
+  const block = fs.readFileSync(path.join(REPO, '.harness', 'agents-block.md'), 'utf8');
+  assert.match(block, /Toda interfaz[^\n]*Impeccable/);
+  assert.match(block, /Claude Design y la skill `frontend-design` están retirados/);
+  assert.match(block, /`docs\/impeccable\.md`/);
+});
+
+test('Impeccable: ningún hook de la skill en los ajustes que se propagan ni en la plantilla', () => {
+  for (const f of ['.claude/settings.json', '.codex/hooks.json', '.github/hooks/impeccable.json']) {
+    const p = path.join(REPO, f);
+    if (fs.existsSync(p)) assert.doesNotMatch(fs.readFileSync(p, 'utf8'), /impeccable/i, f);
+  }
+});
+
+
+// --- v0.8: versión registrada en el derivado, perfiles y plan con id (alta en dos pasos, sin escribir en el primero) ---
+const VER = '{"version":"v1.0.0","perfil":"completo"}\n';
+const tplV = (patch = {}, files = {}) => repo({ 'ver.json': VER, ...files }, { manifest: { ...MANIFEST, versionFile: 'ver.json', project: ['proj.txt', 'ver.json'], ...patch }, tags: ['v1.0.0'] });
+const verDe = (p) => JSON.parse(rd(p, 'ver.json'));
+
+test('versionFile: un derivado sin él tiene deriva y --apply lo escribe con la versión de la plantilla y el perfil', () => {
+  const t = tplV();
+  const p = proj({});
+  const r = run(t, p);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /ver\.json: falta → v1\.0\.0 \(perfil «completo»\)/);
+  assert.equal(exec(t, p, APPLY).code, 0);
+  assert.deepEqual(verDe(p), { version: 'v1.0.0', perfil: 'completo' });
+  git(p, 'commit', '-q', '-m', 'aplicado');
+  const otra = run(t, p);
+  assert.equal(otra.code, 0, otra.out);
+  assert.match(otra.out, /ver\.json: v1\.0\.0, perfil «completo»/);
+});
+
+test('versionFile: una versión vieja es deriva; uno que no es JSON aborta con 2', () => {
+  const t = tplV();
+  assert.match(run(t, proj({ 'ver.json': '{"version":"v0.9.0","perfil":"completo"}\n' })).out, /v0\.9\.0 \(perfil «completo»\) → v1\.0\.0/);
+  const roto = run(t, proj({ 'ver.json': '{no' }));
+  assert.equal(roto.code, 2, roto.out);
+  assert.match(roto.out, /ver\.json no es JSON válido/);
+});
+
+test('manifiesto: versionFile debe estar en project y los perfiles solo pueden listar entradas que se propagan', () => {
+  for (const [patch, re] of [
+    [{ project: ['proj.txt'] }, /"versionFile"/],
+    [{ perfiles: { minimo: ['proj.txt'] } }, /no es una entrada de template, optional ni mixedBlock/],
+    [{ perfiles: { completo: ['a.txt'] } }, /perfil «completo» no válido/],
+    [{ perfiles: [] }, /"perfiles" debe ser un objeto/],
+  ]) {
+    const r = run(tplV(patch), proj({}));
+    assert.equal(r.code, 2, r.out);
+    assert.match(r.out, re);
+  }
+});
+
+test('perfil mínimo: solo compara lo que el perfil propaga, no mira los JSON mixtos y lo recuerda en el versionFile', () => {
+  const t = tplV({ perfiles: { minimo: ['a.txt', 'AGENTS.md'] } });
+  const p = proj({ 'dir/b.txt': null, 'run.sh': null, 'cfg.json': null, 'a.txt': 'viejo\n' });
+  const r = run(t, p, '--perfil', 'minimo');
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /perfil «minimo»/);
+  assert.match(r.out, /difiere: a\.txt/);
+  assert.doesNotMatch(r.out, /dir\/b\.txt|run\.sh|cfg\.json/);
+  assert.equal(exec(t, p, ['--apply', '--yes', '--perfil', 'minimo']).code, 0);
+  assert.equal(verDe(p).perfil, 'minimo');
+  assert.equal(fs.existsSync(path.join(p, 'run.sh')), false, 'el perfil mínimo no trae lo que no lista');
+  git(p, 'commit', '-q', '-m', 'aplicado');
+  const despues = run(t, p);
+  assert.equal(despues.code, 0, `sin --perfil, el perfil sale del versionFile: ${despues.out}`);
+});
+
+test('perfil inexistente: aborta con 2 y enumera los que hay', () => {
+  const r = run(tplV({ perfiles: { minimo: ['a.txt'] } }), proj({}), '--perfil', 'raro');
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /El perfil «raro» no existe .*completo, minimo/);
+});
+
+test('--plan: no escribe nada, agrupa lo que se añade y lo que se actualiza y da un id estable', () => {
+  const t = tplV();
+  const p = proj({ 'a.txt': 'otro\n', 'dir/b.txt': null });
+  const antes = rd(p, 'a.txt');
+  const r1 = exec(t, p, ['--plan']);
+  const r2 = exec(t, p, ['--plan']);
+  assert.equal(r1.code, 1, r1.out);
+  const id = /Plan ([0-9a-f]{12}) · plantilla v1\.0\.0 · perfil «completo» · 3 cambio\(s\)/.exec(r1.out)?.[1];
+  assert.ok(id, r1.out);
+  assert.match(r2.out, new RegExp(`Plan ${id} `), 'el mismo estado da el mismo id');
+  assert.match(r1.out, /Se añaden \(2\):\n {2}- dir\/b\.txt\n {2}- ver\.json/);
+  assert.match(r1.out, /Se actualizan \(1\):\n {2}- a\.txt/);
+  assert.match(r1.out, new RegExp(`--apply --plan-id ${id} --ref v1\\.0\\.0 --repo \\S+`), 'una plantilla que no es la de siempre va en el comando');
+  assert.doesNotMatch(r1.out, /diff --git/);
+  assert.equal(rd(p, 'a.txt'), antes);
+});
+
+test('--apply --plan-id: aplica sin preguntar si el plan es el mismo y se niega (2, sin escribir) si cambió', () => {
+  const t = tplV();
+  const p = proj({ 'a.txt': 'otro\n' });
+  const id = /Plan ([0-9a-f]{12})/.exec(exec(t, p, ['--plan']).out)[1];
+  fs.writeFileSync(path.join(p, 'dir', 'b.txt'), 'tocado\n');
+  git(p, 'commit', '-qam', 'cambio tras el plan');
+  const r = exec(t, p, ['--apply', '--plan-id', id]);
+  assert.equal(r.code, 2, r.out);
+  assert.match(r.out, /El plan cambió desde que lo aprobaste/);
+  assert.equal(rd(p, 'a.txt'), 'otro\n');
+  const nuevo = /Plan ([0-9a-f]{12})/.exec(exec(t, p, ['--plan']).out)[1];
+  const ok2 = exec(t, p, ['--apply', '--plan-id', nuevo]);
+  assert.equal(ok2.code, 0, ok2.out);
+  assert.equal(rd(p, 'a.txt'), 'uno\n');
+});
+
+test('argumentos de v0.8: --plan-id y --yes juntos, --plan-id fuera de --apply y un perfil con nombre raro son errores de uso', () => {
+  for (const args of [['--apply', '--yes', '--plan-id', 'x'], ['--check', '--plan-id', 'x'], ['--check', '--perfil', 'Mal Nombre']]) {
+    const r = exec(BASE, proj({}), args);
+    assert.equal(r.code, 2, `${args.join(' ')}: ${r.out}`);
+  }
+});
+
+test('--plan: el comando que sugiere repite el perfil y los --replace-json, y aplicarlo tal cual funciona', () => {
+  const t = tplV({ perfiles: { minimo: ['a.txt'] } });
+  const p = proj({ 'ver.json': '{"version":"v1.0.0","perfil":"minimo"}\n', 'cfg.json': '{"k":2}\n' });
+  git(p, 'commit', '-qam', 'minimo');
+  const plan = exec(t, p, ['--plan', '--perfil', 'completo', '--replace-json', 'cfg.json']);
+  const cmd = /node scripts\/harness-upgrade\.mjs (--apply --plan-id \S+ .*)$/m.exec(plan.out)?.[1];
+  assert.ok(cmd, plan.out);
+  assert.match(cmd, /--perfil completo/);
+  assert.match(cmd, /--replace-json cfg\.json/);
+  const args = cmd.split(' ').filter((a, i, all) => !(a === '--repo' || all[i - 1] === '--repo'));
+  const r = exec(t, p, args);
+  assert.equal(r.code, 0, r.out);
+  assert.equal(rd(p, 'cfg.json'), '{"k":1}\n');
+  assert.equal(verDe(p).perfil, 'completo');
+});
+
+// --- v0.8.1/v0.8.2: el manifiesto del derivado se adapta a sus ficheros ---
+const tplM = () => tplV({ template: [...MANIFEST.template, 'harness.manifest.json'], project: ['proj.txt', 'ver.json', 'solo-plantilla/'], excluded: ['blk.md', 'tpl-solo.txt'] }, { 'solo-plantilla/x.txt': 'x\n', 'tpl-solo.txt': 't\n' });
+const manifiestoDe = (p) => JSON.parse(rd(p, 'harness.manifest.json'));
+
+test('manifiesto: conserva las entradas project y excluded propias del derivado y quita las de la plantilla que allí no existen', () => {
+  const t = tplM();
+  const tm = JSON.parse(rd(t, 'harness.manifest.json'));
+  const p = proj({ 'mio/a.txt': 'a\n', 'scripts/propio.py': 'p\n', 'viejo.txt': 'v\n', 'harness.manifest.json': JSON.stringify({ ...tm, project: [...tm.project, 'mio/', 'scripts/propio.py'], excluded: [...tm.excluded, 'viejo.txt'], description: 'vieja' }) });
+  const r = exec(t, p, APPLY);
+  assert.equal(r.code, 0, r.out);
+  const m = manifiestoDe(p);
+  assert.deepEqual(m.project, ['proj.txt', 'ver.json', 'mio/', 'scripts/propio.py'], 'sin solo-plantilla/, que el derivado no tiene');
+  assert.deepEqual(m.excluded, ['blk.md', 'viejo.txt'], 'tpl-solo.txt no existe en el derivado; blk.md sí');
+  assert.equal(m.description, tm.description, 'lo demás es de la plantilla');
+  git(p, 'commit', '-qm', 'aplicado'); // solo el índice: --apply ya añadió lo aplicado
+  const otra = run(t, p);
+  assert.equal(otra.code, 0, `idempotente: ${otra.out}`);
+});
+
+test('manifiesto: una entrada propia que la plantilla clasifica de otra forma, insegura o sin ficheros se descarta con aviso', () => {
+  const t = tplM();
+  const tm = JSON.parse(rd(t, 'harness.manifest.json'));
+  const p = proj({ 'mio.txt': 'm\n', 'harness.manifest.json': JSON.stringify({ ...tm, project: [...tm.project, 'dir/b.txt', '../fuera', 'fantasma.txt', 'mio.txt'] }) });
+  const r = exec(t, p, APPLY);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /clasifica de otra forma o que no tienen ficheros \(se descartan\): dir\/b\.txt, \.\.\/fuera, fantasma\.txt/);
+  assert.deepEqual(manifiestoDe(p).project, ['proj.txt', 'ver.json', 'mio.txt']);
+});
+
+test('manifiesto: si el derivado tiene todo lo de la plantilla y nada propio, queda el de la plantilla byte a byte; uno roto se sustituye con aviso', () => {
+  const t = tplM();
+  const tm = JSON.parse(rd(t, 'harness.manifest.json'));
+  const igual = { 'solo-plantilla/x.txt': 'x\n', 'tpl-solo.txt': 't\n', 'blk.md': 'b\n', 'ver.json': VER };
+  const p = proj({ ...igual, 'harness.manifest.json': JSON.stringify({ ...tm, description: 'otra' }) });
+  assert.equal(exec(t, p, APPLY).code, 0);
+  assert.equal(rd(p, 'harness.manifest.json'), rd(t, 'harness.manifest.json'));
+  const q = proj({ ...igual, 'harness.manifest.json': '{roto' });
+  const r = exec(t, q, APPLY);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /no es JSON válido: se sustituye/);
+  assert.equal(rd(q, 'harness.manifest.json'), rd(t, 'harness.manifest.json'));
+});
+
+test('esLaPlantilla reconoce la plantilla por GITHUB_REPOSITORY o por su remoto, y nada más', () => {
+  for (const r of ['Cenit-Digital/TemplateSSDUncleBob', 'https://github.com/Cenit-Digital/TemplateSSDUncleBob.git', 'git@github-global:Cenit-Digital/TemplateSSDUncleBob.git']) assert.equal(esLaPlantilla(r), true, r);
+  for (const r of ['Cenit-Digital/ActasReuniones', 'Otra/TemplateSSDUncleBob', 'Cenit-Digital/TemplateSSDUncleBobX', '']) assert.equal(esLaPlantilla(r), false, r);
 });

@@ -1,0 +1,13 @@
+{
+  "$schema": "../ci-map.schema.json",
+  "version": 1,
+  "smoke": ["tests/smoke.test.mjs"],
+  "sensitive": ["package.json", "package-lock.json", "scripts/ci-tests.mjs"],
+  "families": [
+    {
+      "name": "agenda",
+      "paths": ["src/agenda/", "tests/agenda.test.mjs"],
+      "tests": ["tests/agenda.test.mjs"]
+    }
+  ]
+}

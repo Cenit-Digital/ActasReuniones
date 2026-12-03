@@ -13,9 +13,18 @@ about: "Una tarea del arnés SSD: objetivo, nivel, criterios, plan y resultados"
 <!-- Un criterio = un test. Cada Then afirma algo medible. -->
 - Given … When … Then …
 
+## Fuera de alcance
+<!-- Lo que esta tarea NO hace, aunque parezca relacionado. Lo que ningún criterio pide no se construye. -->
+- …
+
 ## Plan
+<!-- Cada casilla se marca con la evidencia observada (comando y salida, test, captura), no con «debería funcionar». -->
 - [ ] Plan aprobado por la persona antes de implementar
 - [ ] …
+
+## Cola de decisiones
+<!-- Decisiones de producto, negocio o arquitectura que el plan no cubre: el agente no las toma. Cada una con sus
+     opciones y una recomendación; se presentan al cerrar. «Ninguna» si no hay. -->
 
 ## Delegación
 <!-- Salvo en trivial. Qué nivel de capacidad es cada uno en tu herramienta: docs/modelos.md -->

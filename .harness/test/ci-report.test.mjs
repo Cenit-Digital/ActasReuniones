@@ -111,6 +111,19 @@ test('los verdes sucesivos mantienen cerrada la incidencia sin escribir en ella'
   assert.equal((await report({ ...options, status: 'success' }, newer.request)).action, 'unchanged');
   assert.equal(newer.calls.filter((c) => c.method !== 'GET').length, 0);
 });
+test('un workflow puede dar su propio texto de fallo y de recuperación, y uno con saltos o comentarios HTML se rechaza', async () => {
+  const f = fake();
+  const textos = { textoFallo: 'El arnés no está al día con la plantilla.', textoOk: 'El arnés vuelve a estar al día.' };
+  await report({ ...options, ...textos }, f.request);
+  assert.match(f.issues[0].body, /El arnés no está al día con la plantilla\./);
+  assert.doesNotMatch(f.issues[0].body, /batería completa/);
+  const g = fake({ number: 3, issues: f.issues });
+  await report({ ...options, ...textos, status: 'success' }, g.request);
+  assert.match(f.issues[0].body, /El arnés vuelve a estar al día\./);
+  for (const malo of ['dos\nlíneas', '<!-- marca -->', '', 'x'.repeat(301)]) {
+    await assert.rejects(report({ ...options, textoFallo: malo }, fake().request), /Texto de la incidencia no válido/);
+  }
+});
 
 test('un aviso retrasado usa el intento del evento aunque la API ya devuelva el reintento', async () => {
   const initial = fake();

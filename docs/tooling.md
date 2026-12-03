@@ -11,10 +11,13 @@ La política de niveles está en `AGENTS.md`; el modelo de cada uno, en `docs/mo
 | `worker_fast`       | fast      | Tareas mecánicas y de exploración con salida comprobable   |
 | `worker_balanced`   | balanced  | Implementa lo que el plan delega, con un test por criterio |
 | `reviewer_frontier` | frontier  | Revisión independiente, solo lectura                       |
+| `verificador_hallazgos` | frontier | Confirma o descarta cada hallazgo con evidencia, solo lectura |
 
 Sirven para todo el repositorio, `src/` y sus tests incluidos.
 
-Los tres existen también, con el mismo cuerpo, para las demás herramientas: `.github/agents/*.agent.md` (Copilot, con una lista de modelos de respaldo), `.codex/agents/*.toml` (Codex) y `.opencode/agents/*.md` (OpenCode, con la línea `model:` comentada hasta que elijas proveedor). Cada uno lleva el modelo de su herramienta según `docs/modelos.md`, que dice qué se leyó en la documentación y qué no se ha ejecutado. Los especialistas solo existen en `.claude/agents/`.
+**Revisión en dos pasos (nivel crítico y riesgo 2).** `reviewer_frontier` (o varios revisores en paralelo, mejor de familias de modelo distintas: el de Claude Code y el de Codex) propone hallazgos; `verificador_hallazgos` parte de que cada uno es falso y solo confirma lo que reproduce con evidencia. Como mucho tres rondas por cambio; un hallazgo descartado no vuelve sin evidencia nueva. Así la revisión no se convierte en una lista infinita de opiniones.
+
+Los cuatro existen también, con el mismo cuerpo, para las demás herramientas: `.github/agents/*.agent.md` (Copilot, con una lista de modelos de respaldo), `.codex/agents/*.toml` (Codex) y `.opencode/agents/*.md` (OpenCode, con la línea `model:` comentada hasta que elijas proveedor). Cada uno lleva el modelo de su herramienta según `docs/modelos.md`, que dice qué se leyó en la documentación y qué no se ha ejecutado. Los especialistas solo existen en `.claude/agents/`.
 
 ## Especialistas (opt-in, solo lectura)
 
