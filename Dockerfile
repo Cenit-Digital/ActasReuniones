@@ -5,10 +5,13 @@
 # sin privilegios (lo fija también el pod).
 
 # Python 3.12.16, manifiesto linux/amd64. La base aún no incorpora la corrección de zlib de Debian DSA-6613-1 ni la de libzstd1
-# (CVE-2026-124851, HIGH, arreglada en -1+deb13u1; trivy de la CI lo marca desde el 2026-11-25).
+# (CVE-2026-124851, HIGH, arreglada en -1+deb13u1; trivy de la CI lo marca desde el 2026-11-25), ni la de OpenSSL
+# (CVE-2026-107494 y CVE-2026-124709, HIGH, DSA-6682-1, arregladas en 3.5.10-1~deb13u1; la base trae la 3.5.7-1~deb13u3 y la
+# más nueva, sha256:4a68d316… del 2026-11-24, la 3.5.9).
 FROM docker.io/library/python:3.12-slim-trixie@sha256:05a994d2344eb364cc186910f4fc8786a38215f39f00d0acc25bff33a08f4177 AS base
 RUN apt-get update && apt-get install -y --no-install-recommends zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
     libzstd1=1.5.7+dfsg-1+deb13u1 \
+    libssl3t64=3.5.10-1~deb13u1 openssl=3.5.10-1~deb13u1 openssl-provider-legacy=3.5.10-1~deb13u1 \
     && rm -rf /var/lib/apt/lists/*
 
 FROM base AS construir
