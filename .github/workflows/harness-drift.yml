@@ -34,6 +34,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # actions/checkout autoriza el directorio en un HOME temporal que desaparece al acabar su paso; aquí HOME es /github/home
+      # y el checkout pertenece a otro uid, así que git se niega a leerlo («dubious ownership») y el comparador no puede listar
+      # los ficheros rastreados, no adapta el manifiesto y da una deriva falsa (v0.8.3).
+      - name: Autorizar el checkout montado en este job
+        run: |
+          index=${GIT_CONFIG_COUNT:-0}
+          {
+            echo "GIT_CONFIG_COUNT=$((index + 1))"
+            echo "GIT_CONFIG_KEY_$index=safe.directory"
+            echo "GIT_CONFIG_VALUE_$index=$(pwd -P)"
+          } >> "$GITHUB_ENV"
       - name: Comparar con la plantilla
         id: check
         shell: bash
