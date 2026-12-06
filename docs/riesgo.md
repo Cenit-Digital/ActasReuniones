@@ -26,6 +26,15 @@ otro es juicio. Manda el más exigente de los dos.
   clasificador y la configuración **de la rama base**, así que un PR no puede rebajarse el nivel editando sus propias
   reglas, y no ejecuta nada del código del PR (lee sus ficheros por la API). Deja una sola etiqueta `riesgo:N`.
 - Si el clasificador falla (la API no responde, un JSON roto), el job falla: nunca queda en verde con una etiqueta vieja.
+- **Repos públicos.** Desde el 02-12-2026, GitHub bloquea `pull_request_target` en los repos públicos que no tienen una
+  política de eventos propia ([política por defecto](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)).
+  Sin ella, este workflow y el guardián de rutas sensibles fallan al arrancar (`startup_failure`) en cada PR. La solución
+  son dos políticas de Actions del repositorio (Settings → Actions → Policies, o la
+  [API de políticas](https://docs.github.com/en/rest/actions/policies)):
+  - una que permite `pull_request_target` solo a `riesgo.yml` y a `guard-sensitive-paths.yml`, que nunca ejecutan código del PR;
+  - otra que se lo niega al resto de workflows, como la política por defecto.
+
+  En Cenit Digital las mantiene un timer diario del servidor en todos los repos públicos de la organización.
 - Las rutas se comparan **sin distinguir mayúsculas** (`Kubernetes/`, `Dockerfile`, `001.SQL`).
 - Qué hace cada nivel al fusionar, y cómo se aprueba un riesgo 2, no lo decide el repo sino quien fusiona. En Cenit
   Digital, el fusionador automático del servidor calcula el nivel él mismo con este clasificador (no se fía de la
