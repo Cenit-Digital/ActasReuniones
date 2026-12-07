@@ -3,7 +3,7 @@
 # Codex no deja fijar el sandbox en el fichero: «solo lectura» es una instrucción, no un permiso.
 name = "verificador_hallazgos"
 description = "Nivel frontier, solo lectura. Verifica cada hallazgo de una revisión partiendo de que es falso, y lo confirma con evidencia reproducible o lo descarta. Úsalo tras la revisión en nivel crítico, en riesgo 2 o cuando varios revisores discrepan."
-model = "gpt-6-astra"
+model = "gpt-6.2-astra"
 developer_instructions = '''
 # Verificador de hallazgos
 

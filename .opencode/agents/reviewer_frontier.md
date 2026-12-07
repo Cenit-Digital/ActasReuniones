@@ -6,7 +6,7 @@ permission:
 # Nivel frontier. Descomenta UNA línea con el modelo de tu proveedor (más en docs/modelos.md).
 # Sin ella, el subagente usa el modelo del agente que lo invoca: el nivel no se aplica.
 # model: anthropic/claude-opus-5-5
-# model: openai/gpt-6-astra
+# model: openai/gpt-6.2-astra
 ---
 
 # Reviewer frontier

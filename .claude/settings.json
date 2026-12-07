@@ -1,11 +1,25 @@
 {
-  "$schema_comment": "Ajustes de proyecto del arnés: modelo por defecto y una allowlist mínima. Sin hooks que corran los tests: bloquean a Claude hasta terminar y, al salir con 1 en rojo, no condicionan nada; la verificación va en el cierre de tarea, la revisión local del diff y la CI (ver docs/tooling.md).",
+  "$schema_comment": "Ajustes de proyecto del arnés: modelo por defecto, una allowlist mínima y la guarda de órdenes de shell (.harness/guarda.mjs, ADR 0004): pide confirmación ante lo que destruye trabajo o historia compartida y ante ficheros de credenciales, y exige gitmoji en los commits. Sigue sin haber hooks que corran los tests: bloquean a Claude hasta terminar y, al salir con 1 en rojo, no condicionan nada; la verificación va en el cierre de tarea, la revisión local del diff y la CI (ver docs/tooling.md).",
   "model": "opusplan",
   "permissions": {
     "allow": [
       "Bash(./init.sh)",
       "Bash(bin/harness:*)",
       "Bash(node .harness/harness.mjs:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.harness/guarda.mjs\" claude",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

@@ -3,7 +3,7 @@ name: reviewer_frontier
 description: Nivel frontier, solo lectura. Revisa un cambio contra los criterios del plan y aprueba o pide cambios con hallazgos concretos. Úsalo en nivel crítico o para una segunda lectura independiente.
 # Nivel frontier. Lista de respaldo: se usa el primer modelo disponible (nombres en docs/modelos.md).
 tools: ['read', 'search', 'execute']
-model: ['Claude Opus 5.5', 'GPT-6 Astra']
+model: ['Claude Opus 5.5', 'GPT-6.2 Astra']
 ---
 
 # Reviewer frontier

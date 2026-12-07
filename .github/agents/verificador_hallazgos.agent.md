@@ -3,7 +3,7 @@ name: verificador_hallazgos
 description: Nivel frontier, solo lectura. Verifica cada hallazgo de una revisión partiendo de que es falso, y lo confirma con evidencia reproducible o lo descarta. Úsalo tras la revisión en nivel crítico, en riesgo 2 o cuando varios revisores discrepan.
 # Nivel frontier. Lista de respaldo: se usa el primer modelo disponible (nombres en docs/modelos.md).
 tools: ['read', 'search', 'execute']
-model: ['Claude Opus 5.5', 'GPT-6 Astra']
+model: ['Claude Opus 5.5', 'GPT-6.2 Astra']
 ---
 
 # Verificador de hallazgos

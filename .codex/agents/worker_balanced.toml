@@ -2,7 +2,7 @@
 # No fija model_reasoning_effort: el esfuerzo lo decide la tarea al lanzar el agente (tabla «Delegación» del plan).
 name = "worker_balanced"
 description = "Nivel balanced. Implementa lo que el plan le delega, con un test por criterio."
-model = "gpt-6.1-sol"
+model = "gpt-6.2-sol"
 developer_instructions = '''
 # Worker balanced
 

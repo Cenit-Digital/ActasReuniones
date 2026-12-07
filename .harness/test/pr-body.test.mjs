@@ -135,3 +135,31 @@ test('pr-body.yml: el gemelo ejecuta los mismos pasos (anclas YAML), sin copias 
   assert.deepEqual(alias, anclas);
   assert.doesNotMatch(job('body-propio'), /^ {8}(uses|run|env|with):/m, 'el gemelo solo usa los alias de los pasos del job de GitHub');
 });
+
+test('recuperación excepcional: opcional, pero si se declara exige sus cinco campos y un resultado válido (ADR 0004)', async () => {
+  const { checkBody: revisar, CAMPOS_RECUPERACION } = await import('../pr-body.mjs');
+  const base = '## Qué\nx\n## Por qué\nx\n## Cómo se probó\nx\n## Pendiente\nx\n## Impacto en tareas anteriores\nx\n'
+    + '- [x] Diff revisado en local antes de empujar\n';
+  assert.deepEqual(revisar(base), [], 'sin la sección no exige nada');
+  const completa = '## Recuperación excepcional\n- **Autorizada por:** Pablo (comentario del PR)\n- Motivo: bloqueante confirmado\n'
+    + '- Alcance: solo el parser\n- Prueba del bloqueante: test que lo reproduce\n- Resultado: superada, run 42\n';
+  assert.deepEqual(revisar(base + completa), []);
+  const sinCampos = revisar(base + '## Recuperación excepcional\nTexto sin campos.\n');
+  assert.equal(sinCampos.length, CAMPOS_RECUPERACION.length);
+  assert.deepEqual(revisar(base + completa.replace('superada, run 42', 'pendiente')),
+    ['«Resultado» de la recuperación debe empezar por «superada» o «bloqueada»']);
+  assert.deepEqual(revisar(base + completa.replace('superada, run 42', 'Bloqueada: nuevo hallazgo')), []);
+  assert.deepEqual(revisar(base + '<!--\n## Recuperación excepcional\n-->\n'), [], 'un comentario HTML no la declara');  assert.deepEqual(revisar(base + completa.replace('Resultado: superada, run 42', '**Resultado:** **superada**, run 42')), [], 'con énfasis');
+  assert.deepEqual(revisar(base + completa.replace('superada, run 42', 'superada | bloqueada (y por qué)')),
+    ['«Resultado» de la recuperación debe empezar por «superada» o «bloqueada»'], 'la línea de la plantilla sin elegir');
+  assert.deepEqual(revisar(base + completa.replace('superada, run 42', 'superada (la entrega estaba bloqueada por ese fallo)')), [],
+    'una explicación que nombra la otra palabra vale');
+  for (const sin of ['superada [ ] / bloqueada [ ]', 'superada [x] / bloqueada [x]'])
+    assert.equal(revisar(base + completa.replace('superada, run 42', sin)).length, 1, sin);
+  assert.deepEqual(revisar(base + completa.replace('superada, run 42', 'superada [ ] / bloqueada [x], falta el run')), [], 'una marcada');
+  for (const sin of ['superada / bloqueada', 'superada o bloqueada', 'bloqueada|superada'])
+    assert.equal(revisar(base + completa.replace('superada, run 42', sin)).length, 1, sin);
+  const plantilla = '## Recuperación excepcional\n\n- Autorizada por: …\n- Motivo: …\n- Alcance: ...\n- Prueba del bloqueante: <enlace>\n'
+    + '- Resultado: superada\n';
+  assert.deepEqual(revisar(base + plantilla).length, 4, 'los valores de relleno no cuentan');
+});

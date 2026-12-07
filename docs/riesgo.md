@@ -42,6 +42,48 @@ otro es juicio. Manda el más exigente de los dos.
   botón de Hermes, que va ligada al commit que se fusiona. Fuera de Cenit Digital, la etiqueta sirve de señal para la
   protección de rama o para quien fusiona.
 
+## Título y ficheros de credenciales
+
+El mismo workflow tiene un paso más, «Título con gitmoji y sin ficheros de credenciales»
+(`node .harness/guarda.mjs entrada`), que corre también con `pull_request_target` y solo lee por la API:
+
+- El **título del PR** debe llevar gitmoji (gitmoji.dev) delante o tras el tipo, porque es el asunto del commit del
+  squash. Los PR de bots (Renovate, Dependabot) no se comprueban. Se vuelve a evaluar al editar el título (`edited`).
+- Falla si el PR **añade o cambia** un fichero con nombre de credencial: `.env` y `.env.*` (salvo `.env.example`,
+  `.env.sample`, `.env.template` y `.env.simulado`), `*.pem`, `*.key` o cualquier ruta bajo `secrets/`. Solo se listan
+  los nombres, nunca el contenido.
+
+Esto vale para cualquier asistente y para las personas. En Claude Code y en Codex, la guarda de shell de
+`.harness/guarda.mjs` lo adelanta al momento del commit (`docs/tooling.md`).
+
+## Recuperación excepcional
+
+Si tras la tercera ronda de revisión queda un bloqueante confirmado por `verificador_hallazgos`:
+
+1. Se aparca como «bloqueante» en la «Cola de decisiones» del issue.
+2. Un socio puede autorizar **una sola** corrección acotada con un comentario en el PR que diga quién la autoriza, el
+   motivo, el alcance y la prueba que reproduce el bloqueante.
+3. La corrección va en un commit encima. La revisa alguien independiente y con contexto limpio sobre el SHA completo
+   del PR: en riesgo 2, corrección, seguridad y tests, y después `verificador_hallazgos`.
+4. El cuerpo del PR lleva una sección `## Recuperación excepcional` con estas líneas, que comprueba
+   `.harness/pr-body.mjs`:
+
+   ```markdown
+   ## Recuperación excepcional
+
+   - Autorizada por: …
+   - Motivo: …
+   - Alcance: …
+   - Prueba del bloqueante: …
+   - Resultado: superada | bloqueada (y por qué)
+   ```
+
+   «Resultado» empieza por `superada` o `bloqueada`. En los dos casos la autorización se gasta: otra corrección exige
+   otra autorización.
+
+La idea viene de la recuperación excepcional de rsc-harness v4.2.3; aquí se aplica a la revisión en dos pasos de este
+arnés.
+
 ## Probarlo en local
 
 ```bash

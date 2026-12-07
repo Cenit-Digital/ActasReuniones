@@ -3,7 +3,7 @@
 # Codex no deja fijar el sandbox en el fichero: «solo lectura» es una instrucción, no un permiso.
 name = "reviewer_frontier"
 description = "Nivel frontier, solo lectura. Revisa un cambio contra los criterios del plan y aprueba o pide cambios con hallazgos concretos. Úsalo en nivel crítico o para una segunda lectura independiente."
-model = "gpt-6-astra"
+model = "gpt-6.2-astra"
 developer_instructions = '''
 # Reviewer frontier
 
