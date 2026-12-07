@@ -373,7 +373,12 @@ async function main() {
     let drift = 0;
     for (const f of owned) {
       const mine = path.join(ROOT, f);
-      if (!fs.existsSync(mine)) { fail(`falta: ${f}`); drift++; todo.set(f, true); differs.push(f); continue; }
+      if (!fs.existsSync(mine)) {
+        fail(`falta: ${f}`); drift++; differs.push(f);
+        // Primera adopción: el manifiesto ya adaptado a los ficheros del derivado, para que la pasada siguiente no vea deriva.
+        todo.set(f, f === MANIFEST ? mergedManifest(read(path.join(tmp, f)), '{}', m) : true);
+        continue;
+      }
       if (f === MANIFEST) {
         // El manifiesto es de la plantilla, pero las entradas `project` que el derivado añadió son suyas: se conservan.
         const next = mergedManifest(read(path.join(tmp, f)), read(mine), m);

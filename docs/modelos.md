@@ -1,6 +1,6 @@
 # Modelos por nivel de capacidad (capa 1)
 
-> Consultado el **2026-10-18**. La política (capa 0) está en `AGENTS.md` y no nombra modelos: aquí está
+> Consultado el **2026-10-18**; los modelos de OpenAI de `frontier` y `balanced`, el **2026-12-06** (v0.8.4, ver la nota de debajo de la tabla). La política (capa 0) está en `AGENTS.md` y no nombra modelos: aquí está
 > la única tabla que sí lo hace. Los alias y las versiones cambian; actualiza esta tabla **en la
 > plantilla** (con fecha y fuente), no en cada proyecto.
 >
@@ -13,15 +13,20 @@
 | Herramienta | Dónde se fija el modelo [R] | `frontier` | `balanced` | `fast` |
 | --- | --- | --- | --- | --- |
 | Claude Code | `model` en `.claude/settings.json` (aquí `opusplan`: plan con `opus`, ejecución con `sonnet`); `model:` en el agente (alias, ID completo o `inherit`); `/model` | `opus` [D]; `best` si quieres el más capaz de tu cuenta (cae a `opus` si no hay `fable`) [R] | `sonnet` [D] | `haiku` [D] |
-| Codex | `model` en `.codex/agents/<agente>.toml`; `agents.default_subagent_model` en `config.toml` para el resto de subagentes | `gpt-6-astra` [R] | `gpt-6.1-sol` [R] | `gpt-6-luna` [R] |
-| Copilot (VS Code; CLI [NV]) | `model` en `.github/agents/<agente>.agent.md`: nombre o lista de respaldo; en un `handoff`, formato `Nombre (vendor)` | `Claude Opus 5.5`, `GPT-6 Astra` [R] | `Claude Sonnet 5.5`, `GPT-6.1 Sol` [R] | `Claude Haiku 5.5`, `GPT-6 Luna` [R] |
-| OpenCode | `model` por agente, formato `proveedor/modelo` (`.opencode/agents/<agente>.md` o la clave `agent` de `opencode.json`); sin él, hereda el del agente que lo invoca | `anthropic/claude-opus-5-5`, `openai/gpt-6-astra` [D] | `anthropic/claude-sonnet-5-5`, `openai/gpt-6.1-sol` [D] | `anthropic/claude-haiku-5-5`, `openai/gpt-6-luna` [D] |
+| Codex | `model` en `.codex/agents/<agente>.toml`; `agents.default_subagent_model` en `config.toml` para el resto de subagentes | `gpt-6.2-astra` [D] | `gpt-6.2-sol` [D] | `gpt-6-luna` [R] |
+| Copilot (VS Code; CLI [NV]) | `model` en `.github/agents/<agente>.agent.md`: nombre o lista de respaldo; en un `handoff`, formato `Nombre (vendor)` | `Claude Opus 5.5`, `GPT-6.2 Astra` [R] | `Claude Sonnet 5.5`, `GPT-6.2 Sol` [R] | `Claude Haiku 5.5`, `GPT-6 Luna` [R] |
+| OpenCode | `model` por agente, formato `proveedor/modelo` (`.opencode/agents/<agente>.md` o la clave `agent` de `opencode.json`); sin él, hereda el del agente que lo invoca | `anthropic/claude-opus-5-5`, `openai/gpt-6.2-astra` [D] | `anthropic/claude-sonnet-5-5`, `openai/gpt-6.2-sol` [D] | `anthropic/claude-haiku-5-5`, `openai/gpt-6-luna` [D] |
 | Gemini CLI | Solo compatibilidad mínima: `GEMINI.md` importa `AGENTS.md`; no se asignan niveles | — | — | — |
 
 Notas: **[R]** los alias de Claude Code resuelven en la API de Anthropic a Opus 5.5 (`opus`), Sonnet 5.5
 (`sonnet`) y Haiku 5.5 (`haiku`); en otras plataformas pueden ser otra versión. **[R]** La página de modelos
 de Codex y la comparación de modelos de GitHub Docs describen cada ID con una orientación de uso (el más
 capaz, el equilibrado, el eficiente). **[D]** El reparto en tres niveles es del arnés.
+
+**v0.8.4 (2026-12-06).** `frontier` y `balanced` de OpenAI pasan a `gpt-6.2-astra` y `gpt-6.2-sol`: son los que
+usa el Codex CLI 0.173 del servidor (su caché de modelos los lista) y los que rsc-harness v4.2.3 pone en sus
+agentes de Codex (#392, «supported Codex models») **[D]**. En Copilot, `GPT-6.2 Astra` y `GPT-6.2 Sol` están en
+la lista de modelos admitidos de GitHub Docs **[R]**. `fast` sigue en `gpt-6-luna`: no hay un `gpt-6.2-luna`.
 
 ## Agentes por herramienta
 
@@ -78,8 +83,8 @@ válido ahí se infiere de eso: comprueba con `/model` en una sesión nueva.
 - Confianza: Codex omite las capas `.codex/` de un proyecto que no es de confianza
   (`projects.<ruta>.trust_level`) [R]. La página cita la configuración, los hooks y las reglas y no nombra
   `agents/`: que también los omita es una inferencia [NV].
-- `gpt-6.1-sol` está en Plus, Pro, Business, Enterprise y Edu, no en Free ni Go, y en Enterprise y Edu viene
-  desactivado hasta que un administrador lo active [R]. **Si tu cuenta no lo muestra, cambia el `model` de
+- En qué planes está `gpt-6.2-sol` no está verificado **[NV]** (de `gpt-6.1-sol` constaba Plus, Pro, Business,
+  Enterprise y Edu, no Free ni Go). **Si tu cuenta no lo muestra, cambia el `model` de
   `worker_balanced.toml`** (en un derivado es una edición local: `harness-upgrade --check` la marcará como
   deriva y `--apply` pide confirmación antes de revertirla). En Codex el `model` es una sola cadena, sin
   lista de respaldo; un modelo que tu cuenta no tenga probablemente haga fallar la delegación **[NV]**. Los

@@ -4,7 +4,7 @@ mode: subagent
 # Nivel balanced. Descomenta UNA línea con el modelo de tu proveedor (más en docs/modelos.md).
 # Sin ella, el subagente usa el modelo del agente que lo invoca: el nivel no se aplica.
 # model: anthropic/claude-sonnet-5-5
-# model: openai/gpt-6.1-sol
+# model: openai/gpt-6.2-sol
 ---
 
 # Worker balanced

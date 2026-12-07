@@ -3,7 +3,7 @@ name: worker_balanced
 description: Nivel balanced. Implementa lo que el plan le delega, con un test por criterio.
 # Nivel balanced. Lista de respaldo: se usa el primer modelo disponible (nombres en docs/modelos.md).
 tools: ['read', 'edit', 'search', 'execute']
-model: ['Claude Sonnet 5.5', 'GPT-6.1 Sol']
+model: ['Claude Sonnet 5.5', 'GPT-6.2 Sol']
 ---
 
 # Worker balanced

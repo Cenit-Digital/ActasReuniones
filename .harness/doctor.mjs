@@ -15,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 const VERSION_FILE = '.harness/plantilla.json';
 const COMPLETO = 'completo';
 const MARK = /^ {0,3}<!--\s*harness:(begin|end)(?:\s.*)?-->\s*$/gm;
+// Codex deja de añadir AGENTS.md al llegar a project_doc_max_bytes, 32 KiB por defecto (developers.openai.com/codex/guides/agents-md).
+const LIMITE_CODEX = 32 * 1024;
 
 const leer = (root, rel) => {
   const t = fs.readFileSync(path.join(root, rel), 'utf8');
@@ -61,6 +63,11 @@ export function diagnosticar(root = process.cwd()) {
     const marcas = [...leer(root, 'AGENTS.md').matchAll(MARK)].map((x) => x[1]);
     if (marcas.join(',') === 'begin,end') add('agents', 'ok', 'AGENTS.md con su bloque gestionado');
     else add('agents', 'fallo', `AGENTS.md: bloque gestionado ${marcas.length ? `mal formado (${marcas.join(', ')})` : 'ausente'}`);
+  }
+  const tamano = fs.existsSync(path.join(root, 'AGENTS.md')) ? fs.statSync(path.join(root, 'AGENTS.md')).size : 0;
+  if (tamano > LIMITE_CODEX) {
+    add('agents-tamano', 'aviso', `AGENTS.md ocupa ${Math.ceil(tamano / 1024)} KiB y Codex deja de leer instrucciones a partir de `
+      + `${LIMITE_CODEX / 1024} KiB (project_doc_max_bytes por defecto): lo que pase de ahí no le llega. Lleva el detalle a docs/ y enlázalo`);
   }
 
   const riesgo = ['.harness/riesgo.mjs', '.github/workflows/riesgo.yml'].filter((f) => !fs.existsSync(path.join(root, f)));
