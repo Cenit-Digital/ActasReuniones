@@ -23,7 +23,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
-          node-version: '22'
+          node-version: '26'
       - id: select
         env:
           EVENT: ${{ github.event_name }}
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: '22'
+          node-version: '26'
       - run: npm ci && npm run lint
       # Añadir aquí los controles rápidos de secretos y contratos del proyecto.
   tests:
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: '22'
+          node-version: '26'
       - run: npm ci
       - if: needs.scope.outputs.mode == 'full'
         run: node .harness/harness.mjs verify
@@ -93,7 +93,7 @@ jobs:
           ref: ${{ github.sha }}
       - uses: actions/setup-node@v5
         with:
-          node-version: '22'
+          node-version: '26'
       - env:
           GITHUB_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}

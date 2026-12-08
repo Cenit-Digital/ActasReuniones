@@ -1521,6 +1521,27 @@ test('manifiesto: si el derivado tiene todo lo de la plantilla y nada propio, qu
   assert.equal(rd(q, 'harness.manifest.json'), rd(t, 'harness.manifest.json'));
 });
 
+test('manifiesto: el orden de las rutas y el formato no son deriva, y --apply no lo reescribe por eso (v0.8.5)', () => {
+  const t = tplM();
+  const tm = JSON.parse(rd(t, 'harness.manifest.json'));
+  // El adaptado sería project [proj.txt, ver.json, mio/] y excluded [blk.md]; el derivado lo tiene en otro orden y formato.
+  const { project, excluded, ...resto } = tm;
+  const desordenado = { project: ['mio/', 'ver.json', 'proj.txt'], ...resto, excluded: ['blk.md'] };
+  const texto = JSON.stringify(desordenado, null, 4) + '\n';
+  const ver = `${JSON.stringify(JSON.parse(VER), null, 2)}\n`; // como lo escribe --apply
+  const p = proj({ 'mio/a.txt': 'a\n', 'ver.json': ver, 'harness.manifest.json': texto });
+  const r = run(t, p);
+  assert.equal(r.code, 0, r.out);
+  assert.doesNotMatch(r.out, /difiere: harness\.manifest\.json/);
+  assert.equal(exec(t, p, APPLY).code, 0);
+  assert.equal(rd(p, 'harness.manifest.json'), texto, 'sin deriva, --apply no lo toca');
+  // Lo que no es orden sí cuenta: otra descripción, o una entrada de la plantilla que falta.
+  for (const cambio of [{ description: 'otra' }, { template: tm.template.slice(1) }]) {
+    const q = proj({ 'mio/a.txt': 'a\n', 'ver.json': ver, 'harness.manifest.json': JSON.stringify({ ...desordenado, ...cambio }) });
+    assert.match(run(t, q).out, /difiere: harness\.manifest\.json/, JSON.stringify(cambio));
+  }
+});
+
 test('esLaPlantilla reconoce la plantilla por GITHUB_REPOSITORY o por su remoto, y nada más', () => {
   for (const r of ['Cenit-Digital/TemplateSSDUncleBob', 'https://github.com/Cenit-Digital/TemplateSSDUncleBob.git', 'git@github-global:Cenit-Digital/TemplateSSDUncleBob.git']) assert.equal(esLaPlantilla(r), true, r);
   for (const r of ['Cenit-Digital/ActasReuniones', 'Otra/TemplateSSDUncleBob', 'Cenit-Digital/TemplateSSDUncleBobX', '']) assert.equal(esLaPlantilla(r), false, r);
