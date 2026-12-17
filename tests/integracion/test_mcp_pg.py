@@ -1,5 +1,5 @@
-"""MCP de solo lectura contra PostgreSQL con el rol del panel (migración 0010, ADR 0004): las consultas de siempre, sin push ni
-correo, el enmascarado sobre filas reales, la papelera y la auditoría (con el mínimo privilegio)."""
+"""MCP de solo lectura contra PostgreSQL con el rol del panel (migraciones 0010 y 0011, ADR 0004): las consultas de siempre, sin
+push ni correo, el enmascarado sobre filas reales, la papelera y la auditoría con su consumidor (con el mínimo privilegio)."""
 
 import psycopg
 import pytest
@@ -58,17 +58,29 @@ def test_una_reunion_en_la_papelera_no_se_lee(repo_panel, repo, rid):
 
 
 def test_la_auditoria_solo_se_inserta(repo_panel, repo):
-    repo_panel.auditar_mcp("buscar_en_actas", "ok", 12)
+    repo_panel.auditar_mcp("buscar_en_actas", "ok", 12, "pasarela")
+    repo_panel.auditar_mcp("leer_acta", "error", 3, "agente_factoria")
     with repo.conexion() as c:
-        assert c.execute("SELECT origen, herramienta, resultado, duracion_ms FROM auditoria_mcp").fetchall() == [
-            ("mcp", "buscar_en_actas", "ok", 12)
-        ]
+        filas = c.execute(
+            "SELECT origen, herramienta, resultado, duracion_ms, consumidor FROM auditoria_mcp ORDER BY herramienta"
+        ).fetchall()
+        assert filas == [("mcp", "buscar_en_actas", "ok", 12, "pasarela"), ("mcp", "leer_acta", "error", 3, "agente_factoria")]
     with repo_panel.conexion() as c, pytest.raises(Denegado):
         c.execute("SELECT * FROM auditoria_mcp")
     with repo_panel.conexion() as c, pytest.raises(Denegado):
         c.execute("UPDATE auditoria_mcp SET resultado = 'error'")
     with repo_panel.conexion() as c, pytest.raises(Denegado):
         c.execute("DELETE FROM auditoria_mcp")
+    with repo_panel.conexion() as c, pytest.raises(Denegado):
+        c.execute("UPDATE auditoria_mcp SET consumidor = 'otro'")
+
+
+def test_una_fila_sin_consumidor_es_del_compartido(repo_panel, repo):
+    # Las filas de antes de la 0011 y cualquier INSERT que no lo diga: el único consumidor que había.
+    with repo_panel.conexion() as c:
+        c.execute("INSERT INTO auditoria_mcp (herramienta, resultado, duracion_ms) VALUES ('leer_acta', 'ok', 1)")
+    with repo.conexion() as c:
+        assert c.execute("SELECT consumidor FROM auditoria_mcp").fetchall() == [("compartido",)]
 
 
 @pytest.mark.parametrize(
@@ -77,4 +89,14 @@ def test_la_auditoria_solo_se_inserta(repo_panel, repo):
 )
 def test_la_base_rechaza_filas_mal_formadas(repo_panel, herramienta, resultado, ms):
     with pytest.raises(psycopg.errors.CheckViolation):
-        repo_panel.auditar_mcp(herramienta, resultado, ms)
+        repo_panel.auditar_mcp(herramienta, resultado, ms, "compartido")
+
+
+@pytest.mark.parametrize("consumidor", ["Pasarela", "con-guion", "", "1pasarela", "_pasarela", "a" * 33])
+def test_la_base_rechaza_un_consumidor_mal_formado(repo_panel, consumidor):
+    with pytest.raises(psycopg.errors.CheckViolation):
+        repo_panel.auditar_mcp("leer_acta", "ok", 1, consumidor)
+
+
+def test_el_consumidor_mas_largo_cabe(repo_panel):
+    repo_panel.auditar_mcp("leer_acta", "ok", 1, "a" + "_b9" * 10 + "c")

@@ -294,3 +294,41 @@ def test_el_servidor_mcp_va_en_el_8081_con_su_lifespan(entorno):
     c = servidor_mcp(e).config  # type: ignore[union-attr]
     assert (c.host, c.port, c.lifespan, c.access_log, c.proxy_headers) == ("0.0.0.0", 8081, "on", False, False)  # noqa: S104
     assert servidor_mcp({**e, "ACTAS_MCP_PUERTO": "9100"}).config.port == 9100  # type: ignore[union-attr]
+
+
+def test_basta_un_consumidor_con_su_sufijo_para_el_servidor_mcp(entorno):
+    from actas.panel.__main__ import servidor_mcp
+
+    e = {**entorno, "ACTAS_MCP_TOKEN_SHA256_PASARELA": "cd" * 32, "ACTAS_MCP_HOSTS": "actas-panel.actas.svc.cluster.local:8081"}
+    assert servidor_mcp(e) is not None
+    assert servidor_mcp({**e, "ACTAS_MCP_TOKEN_SHA256_PASARELA": " "}) is None
+
+
+def test_una_variable_de_consumidor_mal_formada_impide_arrancar_aunque_falten_los_hosts(entorno):
+    from actas.mcp_guarda import ConfiguracionNoValida
+    from actas.panel.__main__ import servidor_mcp
+
+    with pytest.raises(ConfiguracionNoValida, match="ACTAS_MCP_TOKEN_SHA256_PASARELA"):
+        servidor_mcp({**entorno, "ACTAS_MCP_TOKEN_SHA256_PASARELA": "no-es-un-hash"})
+
+
+def test_el_error_de_configuracion_del_mcp_se_cuenta_al_arrancar(monkeypatch, capsys):
+    import actas.panel.__main__ as panel_main
+    from actas.mcp_guarda import ConfiguracionNoValida
+
+    def falla() -> None:
+        raise ConfiguracionNoValida("el hash de ACTAS_MCP_TOKEN_SHA256_PASARELA no es un SHA-256 hexadecimal")
+
+    monkeypatch.setattr(panel_main, "main", falla)
+    with pytest.raises(SystemExit):
+        panel_main.principal()
+    err = capsys.readouterr().err
+    assert "ConfiguracionNoValida" in err and "ACTAS_MCP_TOKEN_SHA256_PASARELA" in err
+
+    def otra() -> None:
+        raise ValueError("postgresql://usuario:clave@host")
+
+    monkeypatch.setattr(panel_main, "main", otra)
+    with pytest.raises(SystemExit):
+        panel_main.principal()
+    assert "clave" not in capsys.readouterr().err

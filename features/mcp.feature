@@ -7,6 +7,16 @@ Característica: MCP de solo lectura de las actas para el agente Hermes
   Antecedentes:
     Dado el puerto del MCP (8081) con `ACTAS_MCP_TOKEN_SHA256` y `ACTAS_MCP_HOSTS` configurados
 
+  Escenario: Un token por consumidor (#32)
+    Dado `ACTAS_MCP_TOKEN_SHA256` (el consumidor «compartido») y `ACTAS_MCP_TOKEN_SHA256_PASARELA` («pasarela»)
+    Cuando cada uno llama a una herramienta con su token
+    Entonces los dos entran, `auditoria_mcp` guarda el nombre del consumidor que llamó y un token de nadie recibe 401
+
+  Escenario: Una configuración de consumidores mal formada no arranca
+    Dado un nombre de consumidor no válido (o `_COMPARTIDO`), un hash que no es un SHA-256 o dos consumidores con el mismo hash
+    Cuando arranca el panel
+    Entonces no arranca y el error nombra la variable o los consumidores, nunca el hash
+
   Escenario: Sin token o con otro no se entra
     Cuando se hace POST a /mcp sin Authorization, con otro Bearer o con otro esquema
     Entonces responde 401 con `WWW-Authenticate: Bearer`
@@ -20,7 +30,7 @@ Característica: MCP de solo lectura de las actas para el agente Hermes
     Entonces responde 403
 
   Escenario: Sin configuración no hay servidor
-    Dado que falta el hash del token o la lista de hosts
+    Dado que no hay ningún consumidor con su hash o falta la lista de hosts
     Cuando arranca el panel
     Entonces no se abre el puerto del MCP; y el del panel (8080) nunca sirve `/mcp`
 
@@ -59,12 +69,12 @@ Característica: MCP de solo lectura de las actas para el agente Hermes
 
   Escenario: Cada llamada se audita sin contenido
     Cuando se llama a cualquier herramienta
-    Entonces `auditoria_mcp` recibe una fila con herramienta, resultado y duración, y ningún argumento, id ni contenido
+    Entonces `auditoria_mcp` recibe una fila con herramienta, consumidor, resultado y duración, y ningún argumento, id ni contenido
 
   Escenario: El panel solo puede insertar en la auditoría
     Dado el rol `actas_panel`
     Cuando intenta leer, modificar o borrar `auditoria_mcp`
-    Entonces la base lo deniega; y rechaza filas mal formadas
+    Entonces la base lo deniega; y rechaza filas mal formadas, también un consumidor que no es `^[a-z][a-z0-9_]{0,31}$`
 
   Escenario: Si no se puede auditar, no sale nada
     Dado que la auditoría falla

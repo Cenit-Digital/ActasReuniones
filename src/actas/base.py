@@ -419,12 +419,13 @@ class Repositorio:
             ).fetchall()
         return [_fila(f) for f in filas]
 
-    def auditar_mcp(self, herramienta: str, resultado: str, duracion_ms: int) -> None:
-        """ADR 0004: una fila por llamada del MCP; nunca los argumentos ni lo devuelto (migración 0010)."""
+    def auditar_mcp(self, herramienta: str, resultado: str, duracion_ms: int, consumidor: str) -> None:
+        """ADR 0004: una fila por llamada del MCP, con el consumidor que la hizo (adenda 1, #32); nunca los argumentos ni lo
+        devuelto (migraciones 0010 y 0011)."""
         with self.conexion() as c:
             c.execute(
-                "INSERT INTO auditoria_mcp (herramienta, resultado, duracion_ms) VALUES (%s, %s, %s)",
-                (herramienta, resultado, duracion_ms),
+                "INSERT INTO auditoria_mcp (herramienta, resultado, duracion_ms, consumidor) VALUES (%s, %s, %s, %s)",
+                (herramienta, resultado, duracion_ms, consumidor),
             )
 
     def reintentar(self, rid: str) -> bool:
