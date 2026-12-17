@@ -97,7 +97,12 @@ def servidor_mcp(e: Mapping[str, str]) -> Servidor | None:
         return None
     return Servidor(
         uvicorn.Config(
-            crear_app_mcp(Repositorio(e["ACTAS_DSN"], ajustes=AJUSTES), hosts, consumidores),
+            crear_app_mcp(
+                Repositorio(e["ACTAS_DSN"], ajustes=AJUSTES),
+                hosts,
+                consumidores,
+                version_vigente(cargar_textos(), e.get("ACTAS_TEXTO_VERSION")),  # la misma que «Grabar» (#32)
+            ),
             host="0.0.0.0",  # noqa: S104 — dentro del pod; la NetworkPolicy solo deja entrar a Hermes
             port=int(e.get("ACTAS_MCP_PUERTO", "8081")),
             access_log=False,

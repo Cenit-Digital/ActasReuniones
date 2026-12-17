@@ -2,7 +2,7 @@
 
 - **Estado:** Aceptado. Encargo H2 del plan maestro «Cénit IA» (Pablo, 2026-11-25). Especificación: `EcosistemaAgentes/contenido/especificaciones/centralita-mcp.md`, punto 2.4. Escenarios de `features/mcp.feature`. Gemelo del ADR 0003 de PlataformaParaTranscribirAudios.
 - **Alcance:** `POST /mcp` en un puerto propio del proceso del panel, con tres herramientas de lectura: `listar_reuniones`, `leer_acta` y `buscar_en_actas`. Sin escrituras (llegan en H3, con aprobación), sin audio, sin sala ni claves.
-- **Ampliado por:** la adenda 1 del final (#32, H3: un token por consumidor). Cambia los puntos 3 y 9.
+- **Ampliado por:** la adenda 1 del final (#32, H3: un token por consumidor), que cambia los puntos 3 y 9, y el ADR 0005 (#32: las escrituras de programar, modificar, cancelar, grabar y parar, solo para la centralita del Nodo).
 
 ## Contexto
 
