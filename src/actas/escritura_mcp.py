@@ -36,31 +36,36 @@ def _clave(texto: Any) -> str:
 
 
 def _sala(repo: Repositorio, nombre: Any) -> tuple[str, str]:
-    """(sala_id, nombre) de la sala con ese nombre (único en la base, sin distinguir mayúsculas)."""
-    buscada = _clave(nombre)
-    for s in repo.salas():
-        if buscada and _clave(s["nombre"]) == buscada:
+    """(sala_id, nombre) de la sala con ese nombre. La base solo garantiza nombres únicos tal cual (con mayúsculas): gana el
+    nombre exacto y, si no lo hay, vale el que coincide sin mayúsculas ni espacios solo si es uno."""
+    salas = repo.salas()
+    for s in salas:
+        if s["nombre"] == nombre:
             return str(s["id"]), str(s["nombre"])
-    raise FormularioNoValido("no hay ninguna sala con ese nombre")
+    buscada = _clave(nombre)
+    parecidas = [s for s in salas if buscada and _clave(s["nombre"]) == buscada]
+    if len(parecidas) != 1:
+        raise FormularioNoValido("no hay ninguna sala con ese nombre")
+    return str(parecidas[0]["id"]), str(parecidas[0]["nombre"])
 
 
 def _socios(repo: Repositorio, socios: Any) -> tuple[list[str], dict[str, str]]:
-    """Los `push` de los socios activos pedidos (por su clave corta o por un nombre que sea de uno solo) y el nombre de cada
-    activo. Uno desconocido, dado de baja o ambiguo es un error: no se graba a quien no se sabe quién es."""
-    activos = {str(s["push"]): str(s["nombre"]) for s in repo.socios() if s["activo"]}
+    """Los `push` de los socios pedidos y el nombre de cada activo. Cada texto se busca entre TODOS los socios (activos o
+    no), por su clave corta o por su nombre: tiene que señalar a una sola persona y estar activa. Uno desconocido, dado de
+    baja o que pueda ser dos personas es un error: no se graba a quien no se sabe quién es."""
+    todos = repo.socios()
+    activos = {str(s["push"]): str(s["nombre"]) for s in todos if s["activo"]}
     if not isinstance(socios, Sequence) or isinstance(socios, str):
         raise FormularioNoValido("socios: la lista de socios que se graban")
     elegidos: list[str] = []
     for pedido in socios:
         if not isinstance(pedido, str) or len(pedido) > TOPE_TEXTO:
             raise FormularioNoValido("solo se graba a los socios conocidos")
-        if pedido in activos:
-            elegidos.append(pedido)
-            continue
-        por_nombre = [p for p, n in activos.items() if _clave(n) == _clave(pedido)]
-        if len(por_nombre) != 1:
+        clave = _clave(pedido)
+        personas = {str(s["push"]) for s in todos if s["push"] == pedido or (clave and _clave(s["nombre"]) == clave)}
+        if len(personas) != 1 or next(iter(personas)) not in activos:
             raise FormularioNoValido("solo se graba a los socios conocidos (un socio activo por clave o por nombre)")
-        elegidos.append(por_nombre[0])
+        elegidos.append(next(iter(personas)))
     return elegidos, activos
 
 

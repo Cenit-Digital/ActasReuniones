@@ -45,6 +45,7 @@ ESCRITURA = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempo
 # otro consumidor solo leen (adenda 1 del ADR 0004).
 CONSUMIDOR_ESCRITURA = "pasarela"
 NO_AUTORIZADO = "No autorizado: las escrituras solo pasan por la centralita del Nodo"
+AVISO_SIN_AUDITORIA = "Hecho, pero no se pudo auditar en Actas"
 CHECK_BASE = "La base no lo admite: revisa la hora."
 
 
@@ -70,7 +71,8 @@ async def _ejecutar(
 ) -> str:
     """Ejecuta la consulta, la audita con el consumidor que llama y devuelve JSON. Cualquier fallo es un error genérico (el
     mensaje de PostgreSQL puede llevar texto de una reunión). Si no se puede auditar, no sale ningún dato; sin consumidor
-    conocido, tampoco se ejecuta: no se atribuye a nadie una llamada que no hizo. Una escritura de un consumidor que no es la
+    conocido, tampoco se ejecuta: no se atribuye a nadie una llamada que no hizo. Una escritura ya hecha cuya auditoría falla
+    devuelve su resultado con un aviso, no un error (que la pasarela reintentaría). Una escritura de un consumidor que no es la
     centralita del Nodo no se ejecuta y queda auditada como error. Los errores de dominio (`ConformidadNoValida`, que incluye
     `FormularioNoValido`) tienen mensajes fijos del código y salen tal cual; un CHECK de la base, con un mensaje fijo."""
     quien = consumidor(ctx)
@@ -99,7 +101,11 @@ async def _ejecutar(
         await asyncio.to_thread(repo.auditar_mcp, herramienta, resultado, ms, quien)
     except Exception as exc:  # noqa: BLE001
         log.error("auditoría de %s: %s", herramienta, type(exc).__name__)
-        raise ToolError("No se pudo auditar la llamada") from None
+        if not (escritura and resultado == "ok"):
+            raise ToolError("No se pudo auditar la llamada") from None
+        # La escritura ya está confirmada: un error haría reintentar a la pasarela y repetirla (otra reunión, otra
+        # grabación). Queda la auditoría del Nodo y, en lo que crea, `pedido_por = hermes`.
+        datos = {**datos, "aviso": AVISO_SIN_AUDITORIA}
     if mensaje is not None:
         raise ToolError(mensaje)
     return json.dumps(datos, ensure_ascii=False, separators=(",", ":"), default=str)

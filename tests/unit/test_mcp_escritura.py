@@ -244,3 +244,73 @@ def test_cancelar_solo_con_serie_verdadera_y_un_id_valido(repo: Escribible) -> N
 def test_la_version_es_la_vigente(repo: Escribible) -> None:
     em.grabar(repo, "v2", {"sala": "Despacho", "socios": ["Pablo"]})  # type: ignore[arg-type]
     assert repo.escrito[0][1].version == "v2"
+
+
+# ── Revisión de seguridad de A2 ──────────────────────────────────────────────────────────────────────────────────────────
+
+
+class Ambiguo(Escribible):
+    def __init__(self, socios: list[dict[str, Any]], salas: list[str]) -> None:
+        super().__init__()
+        self._lista, self._salas = socios, salas
+
+    def socios(self) -> list[dict[str, Any]]:
+        return self._lista
+
+    def salas(self) -> list[dict[str, Any]]:
+        return [{"id": f"00000000-0000-4000-8000-00000000000{i}", "nombre": n, "room": "r"} for i, n in enumerate(self._salas)]
+
+
+def _socio(push: str, nombre: str, activo: bool = True) -> dict[str, Any]:
+    return {"push": push, "nombre": nombre, "correo": None, "activo": activo}
+
+
+@pytest.mark.parametrize(
+    "socios",
+    [
+        [_socio("ana", "Ana Ruiz"), _socio("x7", "ana")],  # la clave de una es el nombre de otra
+        [_socio("ana", "Antigua", activo=False), _socio("x7", "Ana")],  # la clave de una de baja es el nombre de otra
+    ],
+)
+def test_un_texto_que_puede_ser_dos_personas_no_graba(socios: list[dict[str, Any]]) -> None:
+    repo = Ambiguo(socios, ["Despacho"])
+    with pytest.raises(em.FormularioNoValido, match="socios conocidos"):
+        em.grabar(repo, "v1", {"sala": "Despacho", "socios": ["ana"]})  # type: ignore[arg-type]
+    assert repo.escrito == []
+
+
+def test_un_socio_de_baja_no_se_graba_ni_por_su_nombre() -> None:
+    repo = Ambiguo([_socio("ant", "Antiguo", activo=False), _socio("p", "Pablo")], ["Despacho"])
+    for pedido in ("ant", "Antiguo"):
+        with pytest.raises(em.FormularioNoValido, match="socios conocidos"):
+            em.grabar(repo, "v1", {"sala": "Despacho", "socios": [pedido]})  # type: ignore[arg-type]
+
+
+def test_la_sala_exacta_gana_y_sin_ella_solo_vale_una_coincidencia() -> None:
+    repo = Ambiguo([_socio("p", "Pablo")], ["sala a", "Sala A", "Cocina"])
+    assert em.grabar(repo, "v1", {"sala": "Sala A", "socios": ["p"]})["sala"] == "Sala A"  # type: ignore[arg-type]
+    assert em.grabar(repo, "v1", {"sala": "sala a", "socios": ["p"]})["sala"] == "sala a"  # type: ignore[arg-type]
+    assert em.grabar(repo, "v1", {"sala": "COCINA ", "socios": ["p"]})["sala"] == "Cocina"  # type: ignore[arg-type]
+    with pytest.raises(em.FormularioNoValido, match="sala"):
+        em.grabar(repo, "v1", {"sala": "SALA A", "socios": ["p"]})  # type: ignore[arg-type]
+
+
+def test_si_la_escritura_ya_se_hizo_y_no_se_puede_auditar_devuelve_el_resultado_con_aviso(
+    cliente: TestClient, repo: Escribible, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Un error haría reintentar a la pasarela y crearía otra reunión: la escritura ya está confirmada.
+    repo.fallar = True
+    r = llamar(cliente, PASARELA, "grabar", sala="Despacho", socios=["Pablo"])
+    assert not r.get("isError"), r
+    datos = json.loads(texto(r))
+    assert datos["reunion_id"] == RID and datos["aviso"] == "Hecho, pero no se pudo auditar en Actas"
+    assert len(repo.escrito) == 1
+    assert "secreto" not in caplog.text
+
+
+def test_si_una_escritura_falla_y_no_se_puede_auditar_sigue_siendo_un_error(cliente: TestClient, repo: Escribible) -> None:
+    repo.fallar = True
+    r = llamar(cliente, PASARELA, "grabar", sala="Cocina", socios=["Pablo"])
+    assert r["isError"] and texto(r).endswith("No se pudo auditar la llamada")
+    r = llamar(cliente, COMPARTIDO, "grabar", sala="Despacho", socios=["Pablo"])
+    assert r["isError"] and texto(r).endswith("No se pudo auditar la llamada") and repo.escrito == []

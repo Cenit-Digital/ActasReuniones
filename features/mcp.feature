@@ -56,6 +56,17 @@ Característica: MCP de solo lectura de las actas para el agente Hermes
     Cuando la pasarela programa o graba
     Entonces sale el error de dominio del panel y no hay reunión ni conformidades nuevas
 
+  Escenario: Un texto que puede ser dos personas no graba (#32, ADR 0005)
+    Dado un texto que es la clave de un socio y el nombre de otro, o la clave de uno de baja y el nombre de un activo
+    Cuando la pasarela graba con ese texto
+    Entonces sale «solo se graba a los socios conocidos» y no se escribe nada
+    Y la sala gana por su nombre exacto; sin él, solo vale si coincide una sin mayúsculas
+
+  Escenario: Una escritura hecha no se repite porque falle la auditoría (#32, ADR 0005)
+    Dado que la auditoría de Actas falla después de grabar
+    Cuando la pasarela llama a `grabar`
+    Entonces recibe el resultado con «Hecho, pero no se pudo auditar en Actas» y no un error que la haga reintentar
+
   Escenario: Cancelar, modificar y parar (#32)
     Cuando la pasarela cancela o modifica una reunión que ya no está programada, o para sin grabación activa
     Entonces sale «Solo se cancela una reunión programada.», «Solo se modifica una reunión programada.» o «No hay ninguna grabación activa.»
