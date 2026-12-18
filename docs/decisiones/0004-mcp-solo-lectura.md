@@ -2,6 +2,7 @@
 
 - **Estado:** Aceptado. Encargo H2 del plan maestro «Cénit IA» (Pablo, 2026-11-25). Especificación: `EcosistemaAgentes/contenido/especificaciones/centralita-mcp.md`, punto 2.4. Escenarios de `features/mcp.feature`. Gemelo del ADR 0003 de PlataformaParaTranscribirAudios.
 - **Alcance:** `POST /mcp` en un puerto propio del proceso del panel, con tres herramientas de lectura: `listar_reuniones`, `leer_acta` y `buscar_en_actas`. Sin escrituras (llegan en H3, con aprobación), sin audio, sin sala ni claves.
+- **Ampliado por:** la adenda 1 del final (#32, H3: un token por consumidor). Cambia los puntos 3 y 9.
 
 ## Contexto
 
@@ -30,3 +31,15 @@
 - KubernetesInfrastructure: puerto 8081 en el Deployment y el Service `actas-panel`, `ACTAS_MCP_HOSTS` y `ACTAS_MCP_TOKEN_SHA256`, NetworkPolicy de entrada desde `agente/app.kubernetes.io/name=hermes` (un solo `from`) y `/mcp` fuera de la IngressRoute. La migración 0010 la aplica `actas_owner` en el initContainer (el rol `actas_panel` ya existe).
 - Las filas de `auditoria_mcp` no llevan datos personales; no se purgan solas (las limpia el dueño cuando haga falta).
 - El panel y el MCP comparten proceso: si el panel cae, cae el MCP (y al revés, no).
+
+## Adenda 1 (#32): un token por consumidor
+
+- **Estado:** Aceptada. Diseño H3 de las escrituras para Hermes (#32), criterio C7 de la centralita MCP. Gemela de la adenda 1 del ADR 0003 de PlataformaParaTranscribirAudios (mismo mecanismo que Scrapear, PlataformaParaScrapear #60).
+- **Por qué:** las escrituras que lleguen solo pasarán por la centralita del Nodo, que pide el botón de un socio (C6 para las ⚠). El `tools.include` de Hermes filtra en el cliente, no en el servidor: con un solo token, el acceso directo de Hermes alcanzaría cualquier herramienta nueva y se saltaría C6. El servidor tiene que saber quién llama. Este paso no añade herramientas.
+- **Decisión:**
+  1. `ACTAS_MCP_TOKEN_SHA256` sigue siendo el consumidor «compartido» (el despliegue de hoy no cambia) y `ACTAS_MCP_TOKEN_SHA256_<CONSUMIDOR>` da el suyo a cada consumidor: `…_PASARELA` es «pasarela» (la centralita del Nodo). El sufijo va en mayúsculas, con `_` entre palabras, hasta 32 caracteres; el nombre es el sufijo en minúsculas. A diferencia de Transcribir, el `_` se conserva (no pasa a `-`): el nombre va a una columna con CHECK `^[a-z][a-z0-9_]{0,31}$`. `_COMPARTIDO` se rechaza (es la variable sin sufijo).
+  2. Un nombre no válido, un hash que no es un SHA-256 hexadecimal o dos consumidores con el mismo hash impiden arrancar el panel, aunque falten los hosts. El error nombra la variable o los consumidores, nunca el hash, y es el único error de arranque cuyo mensaje se escribe (los demás, solo su tipo). `Consumidores` no muestra los hashes en su `repr`.
+  3. La guarda calcula el SHA-256 del Bearer y lo compara en tiempo constante con el de **todos** los consumidores, sin salir al primero. Deja el nombre del consumidor en la petición (`request.state.consumidor_mcp`), que el SDK entrega a la herramienta (`Context.request_context.request`) también en modo sin estado. Si una herramienta no encuentra el consumidor, no ejecuta nada y responde «No se pudo auditar la llamada»: no se atribuye una llamada a quien no la hizo.
+  4. Punto 9: `auditoria_mcp` gana la columna `consumidor` (migración 0011, `NOT NULL DEFAULT 'compartido'`, con su CHECK) y `actas_panel` puede insertarla; sigue sin poder leer, modificar ni borrar. Las filas anteriores quedan como «compartido». El nombre se registra; el token, nunca.
+  5. `/mcp` se monta con al menos un consumidor y los hosts.
+- **Consecuencias:** quitar un hash corta solo a su consumidor. Las herramientas que lleguen con #32 comprueban el consumidor en el servidor. KubernetesInfrastructure: el Secret del panel gana `ACTAS_MCP_TOKEN_SHA256_PASARELA` cuando la centralita lo necesite; la 0011 la aplica `actas_owner` en el initContainer.

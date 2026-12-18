@@ -7,24 +7,25 @@ import pytest
 from starlette.testclient import TestClient
 from test_mcp_lectura import RID, Repo
 
-from actas.mcp_guarda import hash_token, nuevo_token
+from actas.mcp_guarda import Consumidores, hash_token, nuevo_token
 from actas.mcp_servidor import crear_app_mcp
 
 HOST = "actas-panel.actas.svc.cluster.local:8081"
 TOKEN = nuevo_token()
 ACEPTA = "application/json, text/event-stream"
+CONSUMIDORES = Consumidores((("compartido", hash_token(TOKEN)),))
 
 
 class Auditable(Repo):
     def __init__(self) -> None:
         super().__init__()
-        self.auditoria: list[tuple[str, str, int]] = []
+        self.auditoria: list[tuple[str, str, int, str]] = []
         self.fallar = False
 
-    def auditar_mcp(self, herramienta: str, resultado: str, duracion_ms: int) -> None:
+    def auditar_mcp(self, herramienta: str, resultado: str, duracion_ms: int, consumidor: str) -> None:
         if self.fallar:
             raise RuntimeError("la base no responde: Failing row contains (secreto)")
-        self.auditoria.append((herramienta, resultado, duracion_ms))
+        self.auditoria.append((herramienta, resultado, duracion_ms, consumidor))
 
 
 @pytest.fixture
@@ -34,7 +35,7 @@ def repo() -> Auditable:
 
 @pytest.fixture
 def cliente(repo: Auditable) -> Iterator[TestClient]:
-    with TestClient(crear_app_mcp(repo, (HOST,), hash_token(TOKEN)), base_url=f"http://{HOST}") as c:  # type: ignore[arg-type]
+    with TestClient(crear_app_mcp(repo, (HOST,), CONSUMIDORES), base_url=f"http://{HOST}") as c:  # type: ignore[arg-type]
         yield c
 
 
@@ -157,8 +158,9 @@ def test_la_busqueda_y_los_argumentos_no_van_a_los_logs(
 def test_auditoria_sin_argumentos_ni_contenido(cliente: TestClient, repo: Auditable) -> None:
     llamar(cliente, "buscar_en_actas", consulta="dato-sensible")
     llamar(cliente, "leer_acta", reunion_id="no-es-uuid")
-    assert [(h, r) for h, r, _ in repo.auditoria] == [("buscar_en_actas", "ok"), ("leer_acta", "error")]
-    assert all(ms >= 0 for _, _, ms in repo.auditoria)
+    esperado = [("buscar_en_actas", "ok", "compartido"), ("leer_acta", "error", "compartido")]
+    assert [(h, r, c) for h, r, _, c in repo.auditoria] == esperado
+    assert all(ms >= 0 for _, _, ms, _ in repo.auditoria)
     assert "dato-sensible" not in json.dumps(repo.auditoria) and "hola" not in json.dumps(repo.auditoria)
 
 
@@ -184,5 +186,5 @@ def test_la_guarda_ignora_lo_que_no_es_http() -> None:
         llamadas.append(scope["type"])
 
     for tipo in ("websocket", "lifespan"):
-        asyncio.run(GuardaMcp(interior, (HOST,), hash_token(TOKEN))({"type": tipo}, None, None))  # type: ignore[arg-type]
+        asyncio.run(GuardaMcp(interior, (HOST,), CONSUMIDORES)({"type": tipo}, None, None))  # type: ignore[arg-type]
     assert llamadas == []

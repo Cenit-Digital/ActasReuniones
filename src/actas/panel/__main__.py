@@ -9,8 +9,12 @@ ACTAS_SECRETO_PROXY_FICHERO  fichero con el secreto que la ruta de Traefik añad
 ACTAS_ORIGEN              el origen del panel para la defensa CSRF (por defecto https://actas.cenitdigital.es)
 ACTAS_PANEL_PUERTO        8080
 ACTAS_PANEL_CONCURRENCIA  16 peticiones en curso a la vez, sin contar /salud (503 por encima; las cuenta el panel, no uvicorn)
-ACTAS_MCP_TOKEN_SHA256    SHA-256 (hexadecimal) del Bearer del MCP de solo lectura (ADR 0004); lo emite `actas.mcp_token`
-ACTAS_MCP_HOSTS           los Host admitidos en el MCP, con puerto, separados por comas. Sin el hash o sin los hosts, no hay MCP
+ACTAS_MCP_TOKEN_SHA256    SHA-256 (hexadecimal) del Bearer del consumidor «compartido» del MCP (ADR 0004); lo emite
+                          `actas.mcp_token`
+ACTAS_MCP_TOKEN_SHA256_<X>  el del consumidor «x», uno por consumidor (`_PASARELA`: la centralita del Nodo; adenda 1 del ADR
+                          0004, #32). Un nombre o un hash mal formados, o dos consumidores con el mismo hash, impiden arrancar
+ACTAS_MCP_HOSTS           los Host admitidos en el MCP, con puerto, separados por comas. Sin ningún consumidor o sin los hosts,
+                          no hay MCP
 ACTAS_MCP_PUERTO          8081, el del MCP (el 8080 es el de Traefik y no lo sirve)
 ACTAS_PANEL_CONEXIONES    4 consultas a la base a la vez, una conexión cada una: por debajo del CONNECTION LIMIT de actas_panel
 
@@ -33,6 +37,7 @@ from starlette.types import ASGIApp
 
 from actas.base import Repositorio
 from actas.formulario import version_vigente
+from actas.mcp_guarda import ConfiguracionNoValida, Consumidores, tokens_mcp
 from actas.mcp_servidor import crear_app_mcp
 from actas.panel import cargar_textos, crear_app
 from actas.registro import Registro
@@ -84,14 +89,15 @@ class Servidor(uvicorn.Server):
 
 
 def servidor_mcp(e: Mapping[str, str]) -> Servidor | None:
-    """El servidor del puerto del MCP, o None sin hash o sin hosts. Va aparte del panel y sin su guardia (Traefik no llega)."""
-    sha = (e.get("ACTAS_MCP_TOKEN_SHA256") or "").strip().lower()
+    """El servidor del puerto del MCP, o None sin ningún consumidor o sin hosts. Va aparte del panel y sin su guardia (Traefik no
+    llega). Los consumidores se validan siempre: una variable mal formada impide arrancar aunque falten los hosts."""
+    consumidores = Consumidores(tokens_mcp(e))
     hosts = tuple(h.strip().lower() for h in (e.get("ACTAS_MCP_HOSTS") or "").split(",") if h.strip())
-    if not sha or not hosts:
+    if not consumidores or not hosts:
         return None
     return Servidor(
         uvicorn.Config(
-            crear_app_mcp(Repositorio(e["ACTAS_DSN"], ajustes=AJUSTES), hosts, sha),
+            crear_app_mcp(Repositorio(e["ACTAS_DSN"], ajustes=AJUSTES), hosts, consumidores),
             host="0.0.0.0",  # noqa: S104 — dentro del pod; la NetworkPolicy solo deja entrar a Hermes
             port=int(e.get("ACTAS_MCP_PUERTO", "8081")),
             access_log=False,
@@ -138,9 +144,13 @@ def main() -> None:
 
 
 def principal() -> None:
-    """Sin trazas: un error al arrancar puede llevar datos de conexión en su mensaje."""
+    """Sin trazas: un error al arrancar puede llevar datos de conexión en su mensaje. El de la configuración del MCP sí se cuenta:
+    nombra la variable o el consumidor, nunca el hash."""
     try:
         main()
+    except ConfiguracionNoValida as e:
+        print(f"el panel no pudo arrancar: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+        sys.exit(1)
     except Exception as e:  # noqa: BLE001
         print(f"el panel no pudo arrancar: {type(e).__name__}", file=sys.stderr, flush=True)
         sys.exit(1)

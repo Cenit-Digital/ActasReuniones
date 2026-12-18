@@ -1,7 +1,8 @@
 """CLI del token del MCP: `python -m actas.mcp_token emitir --fichero RUTA`.
 
 Genera un token nuevo, lo escribe SOLO en el fichero (permisos 0600, sin sobrescribir uno existente) y
-muestra únicamente su SHA-256: ese hash es lo que va al Secret `ACTAS_MCP_TOKEN_SHA256` de la API.
+muestra únicamente su SHA-256: ese hash es lo que va al Secret del panel, `ACTAS_MCP_TOKEN_SHA256` (el consumidor
+«compartido») o `ACTAS_MCP_TOKEN_SHA256_<CONSUMIDOR>` (uno por consumidor, adenda 1 del ADR 0004, #32).
 El token no se imprime nunca y no se toca ninguna base de datos (ADR 0004). Para rotarlo: borrar el
 fichero, emitir otro y cambiar el hash del Secret; el token anterior deja de valer en cuanto la API
 arranca con el hash nuevo.
