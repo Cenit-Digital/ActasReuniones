@@ -29,9 +29,16 @@ COPY migraciones ./migraciones
 COPY textos ./textos
 RUN uv sync --locked --no-dev --no-editable
 
-FROM base
+# Etapa final aplanada (una sola capa con la base ya parcheada + el venv): con `FROM base`, los paquetes que el RUN de arriba
+# sustituye quedaban dos veces (la capa de la imagen oficial y la nuestra) y glibc llevó la imagen de 195 a 214 MB (tope 200).
+# FROM scratch no hereda la configuración: PATH, LANG y PYTHON_VERSION son los de `crane config` del mismo digest
+# (2026-12-18), literales, y el PATH antepone el venv como antes. GPG_KEY y PYTHON_SHA256 de la base solo verifican la
+# compilación de Python en su Dockerfile oficial y no se usan al ejecutar; CMD (python3) tampoco: se fija abajo.
+FROM scratch
+COPY --from=base / /
 COPY --from=construir /opt/actas/venv /opt/actas/venv
-ENV PATH=/opt/actas/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1
+ENV PATH=/opt/actas/venv/bin:/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    LANG=C.UTF-8 PYTHON_VERSION=3.12.16 PYTHONDONTWRITEBYTECODE=1
 USER 1000:1000
 # El commit de la imagen, para el latido del supervisor (V4 de KubernetesInfrastructure#298): lo pasa imagen.yml (build-args).
 # Al final, para no invalidar la caché de las capas de arriba.
