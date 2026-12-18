@@ -7,11 +7,14 @@
 # Python 3.12.16, manifiesto linux/amd64. La base aún no incorpora la corrección de zlib de Debian DSA-6613-1 ni la de libzstd1
 # (CVE-2026-124851, HIGH, arreglada en -1+deb13u1; trivy de la CI lo marca desde el 2026-11-25), ni la de OpenSSL
 # (CVE-2026-107494 y CVE-2026-124709, HIGH, DSA-6682-1, arregladas en 3.5.10-1~deb13u1; la base trae la 3.5.7-1~deb13u3 y la
-# más nueva, sha256:4a68d316… del 2026-11-24, la 3.5.9).
+# más nueva, sha256:4a68d316… del 2026-11-24, la 3.5.9). Tampoco glibc 2.41-12+deb13u6 (libc6 y libc-bin, CVE-2026-136270, HIGH;
+# trae la +deb13u4) ni shadow 1:4.17.5-0+deb13u1 (login.defs y passwd, CVE-2026-150246, HIGH; trae la 1:4.17.4-2): trivy de la CI
+# los marca desde el 2026-12-18. Las cuatro versiones son las vigentes en trixie-security ese día.
 FROM docker.io/library/python:3.12-slim-trixie@sha256:05a994d2344eb364cc186910f4fc8786a38215f39f00d0acc25bff33a08f4177 AS base
 RUN apt-get update && apt-get install -y --no-install-recommends zlib1g=1:1.3.dfsg+really1.3.1-1+deb13u1 \
     libzstd1=1.5.7+dfsg-1+deb13u1 \
     libssl3t64=3.5.10-1~deb13u1 openssl=3.5.10-1~deb13u1 openssl-provider-legacy=3.5.10-1~deb13u1 \
+    libc6=2.41-12+deb13u6 libc-bin=2.41-12+deb13u6 login.defs=1:4.17.5-0+deb13u1 passwd=1:4.17.5-0+deb13u1 \
     && rm -rf /var/lib/apt/lists/*
 
 FROM base AS construir
