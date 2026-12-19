@@ -34,9 +34,43 @@ Característica: MCP de solo lectura de las actas para el agente Hermes
     Cuando arranca el panel
     Entonces no se abre el puerto del MCP; y el del panel (8080) nunca sirve `/mcp`
 
-  Escenario: Tres herramientas, todas de solo lectura
+  Escenario: Tres herramientas de solo lectura y cinco escrituras (#32)
     Cuando se pide `tools/list`
-    Entonces salen `listar_reuniones`, `leer_acta` y `buscar_en_actas`, todas con `readOnlyHint: true`, y no hay recursos ni prompts
+    Entonces salen `listar_reuniones`, `leer_acta` y `buscar_en_actas`, con `readOnlyHint: true`
+    Y `programar_reunion`, `modificar_reunion`, `cancelar_reunion`, `grabar` y `parar_grabacion`, sin `readOnlyHint` ni `destructiveHint`
+    Y no hay recursos ni prompts
+
+  Escenario: Solo la centralita del Nodo escribe (#32, ADR 0005)
+    Dado un consumidor que no es «pasarela»
+    Cuando llama a cualquiera de las cinco escrituras
+    Entonces responde «No autorizado», no se escribe nada y la llamada queda auditada como error
+
+  Escenario: Programar y grabar como el panel, con el usuario hermes (#32, C080 y C081)
+    Dada la sala «Despacho» y los socios activos Pablo y Roberto
+    Cuando la pasarela programa la reunión o la graba ahora con la sala por su nombre y los socios por su clave o su nombre
+    Entonces la reunión queda `programada` o `pedida` con `pedido_por = hermes` y una conformidad por socio de la versión vigente
+    Y la salida lleva los nombres de los socios y de la sala, nunca su `push`, su correo, el `sala_id` ni la clave
+
+  Escenario: Lo que el panel rechaza, el MCP también (#32)
+    Dado un socio desconocido, dado de baja o un nombre de dos socios, una sala que no existe o una hora pasada
+    Cuando la pasarela programa o graba
+    Entonces sale el error de dominio del panel y no hay reunión ni conformidades nuevas
+
+  Escenario: Un texto que puede ser dos personas no graba (#32, ADR 0005)
+    Dado un texto que es la clave de un socio y el nombre de otro, o la clave de uno de baja y el nombre de un activo
+    Cuando la pasarela graba con ese texto
+    Entonces sale «solo se graba a los socios conocidos» y no se escribe nada
+    Y la sala gana por su nombre exacto; sin él, solo vale si coincide una sin mayúsculas
+
+  Escenario: Una escritura hecha no se repite porque falle la auditoría (#32, ADR 0005)
+    Dado que la auditoría de Actas falla después de grabar
+    Cuando la pasarela llama a `grabar`
+    Entonces recibe el resultado con «Hecho, pero no se pudo auditar en Actas» y no un error que la haga reintentar
+
+  Escenario: Cancelar, modificar y parar (#32)
+    Cuando la pasarela cancela o modifica una reunión que ya no está programada, o para sin grabación activa
+    Entonces sale «Solo se cancela una reunión programada.», «Solo se modifica una reunión programada.» o «No hay ninguna grabación activa.»
+    Y cancelar nunca borra nada: la reunión queda `cancelada`
 
   Escenario: Nunca salen el push, el correo, la sala ni el trabajo
     Dado una reunión con socios, sala y trabajo de transcripción

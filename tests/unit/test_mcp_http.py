@@ -35,7 +35,7 @@ def repo() -> Auditable:
 
 @pytest.fixture
 def cliente(repo: Auditable) -> Iterator[TestClient]:
-    with TestClient(crear_app_mcp(repo, (HOST,), CONSUMIDORES), base_url=f"http://{HOST}") as c:  # type: ignore[arg-type]
+    with TestClient(crear_app_mcp(repo, (HOST,), CONSUMIDORES, "v1"), base_url=f"http://{HOST}") as c:  # type: ignore[arg-type]
         yield c
 
 
@@ -95,11 +95,13 @@ def test_solo_existe_mcp(cliente: TestClient) -> None:
     assert cliente.post("/mcp/otra", content="{}", headers=cab()).status_code == 404
 
 
-def test_tres_herramientas_de_solo_lectura(cliente: TestClient) -> None:
+def test_tres_herramientas_de_solo_lectura_y_las_escrituras_de_32(cliente: TestClient) -> None:
     herramientas = rpc(cliente, "tools/list").json()["result"]["tools"]
-    assert sorted(h["name"] for h in herramientas) == ["buscar_en_actas", "leer_acta", "listar_reuniones"]
+    lecturas = ["buscar_en_actas", "leer_acta", "listar_reuniones"]
+    escrituras = ["cancelar_reunion", "grabar", "modificar_reunion", "parar_grabacion", "programar_reunion"]
+    assert sorted(h["name"] for h in herramientas) == sorted(lecturas + escrituras)
     for h in herramientas:
-        assert h["annotations"]["readOnlyHint"] is True and h["annotations"]["destructiveHint"] is False
+        assert h["annotations"]["readOnlyHint"] is (h["name"] in lecturas) and h["annotations"]["destructiveHint"] is False
     assert rpc(cliente, "resources/list").json()["result"]["resources"] == []
     assert rpc(cliente, "prompts/list").json()["result"]["prompts"] == []
 

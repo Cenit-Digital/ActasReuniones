@@ -172,7 +172,7 @@ def repo() -> Auditable:
 @pytest.fixture
 def cliente(repo: Auditable) -> Iterator[TestClient]:
     consumidores = Consumidores((("compartido", hash_token(COMPARTIDO)), ("pasarela", hash_token(PASARELA))))
-    with TestClient(crear_app_mcp(repo, (HOST,), consumidores), base_url=f"http://{HOST}") as c:  # type: ignore[arg-type]
+    with TestClient(crear_app_mcp(repo, (HOST,), consumidores, "v1"), base_url=f"http://{HOST}") as c:  # type: ignore[arg-type]
         yield c
 
 

@@ -1,5 +1,10 @@
 {
   "listar_reuniones": "L",
   "leer_acta": "L",
-  "buscar_en_actas": "L"
+  "buscar_en_actas": "L",
+  "programar_reunion": "⚠",
+  "modificar_reunion": "⚠",
+  "cancelar_reunion": "E",
+  "grabar": "⚠",
+  "parar_grabacion": "E"
 }

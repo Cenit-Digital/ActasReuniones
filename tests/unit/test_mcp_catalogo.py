@@ -16,7 +16,7 @@ def test_catalogo_de_capas_coincide_con_tools_list() -> None:
     """Falla si el servidor anuncia una herramienta que no está en el catálogo (o al revés), si una capa no es
     L, E ni ⚠ (las ✕ no se anuncian) o si `readOnlyHint` no coincide con «es L»."""
     catalogo = json.loads(CATALOGO.read_text(encoding="utf-8"))
-    servidor = crear_servidor(Repo())  # type: ignore[arg-type]
+    servidor = crear_servidor(Repo(), "v1")  # type: ignore[arg-type]
 
     async def herramientas() -> list[Any]:
         return list(await servidor.list_tools())
